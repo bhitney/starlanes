@@ -1,0 +1,577 @@
+import { decodeState, encodeState } from '../engine/codec';
+import { cellLabel, COLUMN_LETTERS, COMPANIES, makeConfig, PRESETS, type PresetId } from '../engine/config';
+import {
+  finishTurn,
+  maxAffordable,
+  netWorth,
+  newGame,
+  OUTPOST,
+  placeTile,
+  purchaseCost,
+  STAR,
+  standings,
+  tileCompany,
+  type GameState,
+} from '../engine/game';
+import { randomSeed } from '../engine/rng';
+import { badge, coLabel, describeEvents, describeOutcome, describeTurn, esc, money } from './format';
+import { canShareNative, copyText, gameUrl, mailHref, shareNative, smsHref } from './share';
+import { getSaved, listSaved, removeSaved, saveGame, type SavedGame } from './storage';
+
+interface SetupView {
+  name: 'setup';
+  preset: PresetId;
+  length: number;
+  names: string[];
+}
+
+interface GameView {
+  name: 'game';
+  /** Live state; may be mid-turn ('buy' phase), which is never put in the link. */
+  state: GameState;
+  selected: number | null;
+  buys: number[];
+  /** 'handoff' = turn just finished on this device; show the send/pass options. */
+  mode: 'play' | 'handoff';
+  recapOpen: boolean;
+  newer: SavedGame | null;
+}
+
+type View = { name: 'home' } | SetupView | GameView | { name: 'error'; detail: string };
+
+const MAX_NAME = 16;
+let view: View = { name: 'home' };
+let toast: string | null = null;
+let toastTimer = 0;
+let root: HTMLElement;
+
+export function start(el: HTMLElement): void {
+  root = el;
+  window.addEventListener('hashchange', route);
+  root.addEventListener('click', (e) => void onClick(e));
+  root.addEventListener('change', onChange);
+  route();
+}
+
+function route(): void {
+  const hash = location.hash.slice(1);
+  if (!hash) {
+    view = { name: 'home' };
+  } else {
+    try {
+      const state = decodeState(hash);
+      const stored = getSaved(state.seed);
+      const newer = stored && stored.moveNumber > state.moveNumber ? stored : null;
+      if (!newer) saveGame(state);
+      view = gameView(state, 'play', newer);
+    } catch (e) {
+      view = { name: 'error', detail: (e as Error).message };
+    }
+  }
+  render(true);
+}
+
+function gameView(state: GameState, mode: GameView['mode'], newer: SavedGame | null = null): GameView {
+  return {
+    name: 'game',
+    state,
+    selected: null,
+    buys: new Array(state.config.companyCount).fill(0),
+    mode,
+    recapOpen: true,
+    newer,
+  };
+}
+
+function goHome(): void {
+  history.pushState(null, '', location.pathname + location.search);
+  view = { name: 'home' };
+  render(true);
+}
+
+function showToast(message: string): void {
+  toast = message;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toast = null;
+    render();
+  }, 2200);
+  render();
+}
+
+// ---------------------------------------------------------------- rendering
+
+function render(scrollTop = false): void {
+  const y = window.scrollY;
+  let html: string;
+  switch (view.name) {
+    case 'home':
+      html = renderHome();
+      break;
+    case 'setup':
+      html = renderSetup(view);
+      break;
+    case 'game':
+      html = renderGame(view);
+      break;
+    case 'error':
+      html = renderError(view.detail);
+      break;
+  }
+  root.innerHTML = html + (toast ? `<div class="toast" role="status">${esc(toast)}</div>` : '');
+  window.scrollTo(0, scrollTop ? 0 : y);
+}
+
+const topBar = (right = ''): string => `
+  <header class="bar">
+    <button class="link" data-action="home">◂ Home</button>
+    <span class="bar-title">STAR LANES</span>
+    <span class="bar-right">${right}</span>
+  </header>`;
+
+function renderHome(): string {
+  const saved = listSaved();
+  const list = saved.length
+    ? `<section class="panel"><h3>Your games</h3><ul class="saved">${saved
+        .map(
+          (g) => `<li>
+            <a href="#${esc(g.hash)}">
+              <b>${g.names.map(esc).join(', ')}</b>
+              <span class="muted">${PRESETS[g.preset]?.label ?? ''} · ${
+                g.over ? 'finished' : `move ${g.moveNumber + 1} of ${g.totalMoves} · ${esc(g.nextName)}’s turn`
+              }</span>
+            </a>
+            <button class="link danger" data-action="delete-saved" data-seed="${esc(g.seed)}" aria-label="Forget this game">✕</button>
+          </li>`,
+        )
+        .join('')}</ul></section>`
+    : '';
+  return `
+  <main class="screen home">
+    <h1 class="logo">STAR&nbsp;LANES</h1>
+    <p class="tagline">An interstellar trading game · after the 1977 classic</p>
+    <button class="btn primary big" data-action="new">New game</button>
+    ${list}
+    <details class="panel rules">
+      <summary>How to play</summary>
+      <ul>
+        <li>Each turn you’re offered up to <b>5 squares</b> on the star map. Pick one.</li>
+        <li>Next to a star <span class="glyph star">*</span> or outpost <span class="glyph">+</span>: you <b>found a company</b> and get 5 free shares.
+          Alone in empty space: it becomes an outpost.</li>
+        <li>Next to a company: it <b>grows</b>. Each adjacent star adds $500 to its share price, each outpost $100.</li>
+        <li>Joining two companies triggers a <b>merger</b>: the bigger one takes over. Holders of the absorbed company get a cash bonus, and their shares convert 2-for-1.</li>
+        <li>At $3,000 a share, a company <b>splits</b> 2-for-1.</li>
+        <li>After placing, you collect <b>5% dividends</b> on your holdings, then you may buy shares.</li>
+        <li>The richest player (cash + shares) after the last move wins.</li>
+      </ul>
+      <h4>Playing by text</h4>
+      <p>The whole game lives in the link. When you finish your turn, text the link to the next player.
+      They play and text it on. Use the newest link each time — older links still work, but they rewind the game.</p>
+    </details>
+  </main>`;
+}
+
+function renderSetup(v: SetupView): string {
+  const preset = PRESETS[v.preset];
+  const presets = Object.values(PRESETS)
+    .map(
+      (p) => `<label class="option ${p.id === v.preset ? 'on' : ''}">
+        <input type="radio" name="preset" value="${p.id}" ${p.id === v.preset ? 'checked' : ''}>
+        <span><b>${p.label}</b><br><span class="muted">${p.description}</span></span>
+      </label>`,
+    )
+    .join('');
+  const lengths =
+    preset.lengths.length > 1
+      ? `<label class="field">Game length
+          <select name="length">${preset.lengths
+            .map((l) => `<option value="${l}" ${l === v.length ? 'selected' : ''}>${l} moves</option>`)
+            .join('')}</select>
+        </label>`
+      : `<p class="muted">${v.length} moves in total.</p>`;
+  const players = v.names
+    .map(
+      (n, i) => `<div class="player-row">
+        <input type="text" data-name="${i}" maxlength="${MAX_NAME}" placeholder="Player ${i + 1}" value="${esc(n)}" autocomplete="off">
+        ${v.names.length > 2 ? `<button class="link danger" data-action="remove-player" data-i="${i}" aria-label="Remove player">✕</button>` : ''}
+      </div>`,
+    )
+    .join('');
+  return `
+  ${topBar()}
+  <main class="screen">
+    <h2>New game</h2>
+    <section class="panel"><h3>Galaxy</h3>${presets}${lengths}</section>
+    <section class="panel"><h3>Players</h3>${players}
+      ${v.names.length < 4 ? '<button class="btn" data-action="add-player">+ Add player</button>' : ''}
+      <p class="muted">Turn order starts with a random player.</p>
+    </section>
+    <button class="btn primary big" data-action="start">Launch</button>
+  </main>`;
+}
+
+function renderError(detail: string): string {
+  return `
+  ${topBar()}
+  <main class="screen">
+    <section class="panel">
+      <h2>That link didn’t work</h2>
+      <p>The game link is damaged or incomplete — text messages sometimes cut long links.
+      Ask for it to be sent again, or copy the whole link.</p>
+      <p class="muted">Details: ${esc(detail)}</p>
+      <button class="btn primary" data-action="home">Go home</button>
+    </section>
+  </main>`;
+}
+
+function renderGame(v: GameView): string {
+  const s = v.state;
+  const cur = s.players[s.currentPlayer];
+  const moveText =
+    s.phase === 'over' ? 'Final' : `Move ${s.moveNumber + 1}/${s.config.totalMoves}`;
+  let status: string;
+  if (s.phase === 'over') status = 'Game over';
+  else if (v.mode === 'handoff') status = `Up next: ${esc(cur.name)}`;
+  else status = `${esc(cur.name)}’s turn`;
+
+  const above = s.phase === 'over' ? renderOver(v) : v.mode === 'handoff' ? renderHandoff(v) : '';
+  const below = s.phase === 'over' || v.mode === 'handoff' ? '' : s.phase === 'place' ? renderPlace(v) : renderBuy(v);
+  const newer = v.newer
+    ? `<div class="banner">
+        This device has a later version of this game (move ${v.newer.moveNumber + 1} vs ${s.moveNumber + 1}).
+        <a class="btn" href="#${esc(v.newer.hash)}">Open latest</a>
+        <button class="link" data-action="dismiss-newer">Keep this one</button>
+      </div>`
+    : '';
+  return `
+  ${topBar(moveText)}
+  <main class="screen game">
+    ${newer}
+    <h2 class="status">${status}</h2>
+    ${s.phase === 'place' && v.mode === 'play' ? renderRecap(v) : ''}
+    ${above}
+    ${renderBoard(v)}
+    ${below}
+    ${renderMarket(s)}
+  </main>`;
+}
+
+function renderRecap(v: GameView): string {
+  const s = v.state;
+  const n = s.players.length - 1;
+  const recent = s.history.slice(-n);
+  if (!recent.length) return '';
+  const title = s.history.length > n ? `Since ${esc(s.players[s.currentPlayer].name)}’s last turn` : 'So far';
+  return `<details class="panel recap" ${v.recapOpen ? 'open' : ''}>
+    <summary data-action="toggle-recap">${title}</summary>
+    <ul>${recent.map((r) => `<li>${describeTurn(s, r)}</li>`).join('')}</ul>
+  </details>`;
+}
+
+function renderBoard(v: GameView): string {
+  const s = v.state;
+  const { rows, cols } = s.config;
+  const choosing = s.phase === 'place' && v.mode === 'play';
+  const last = s.phase === 'buy' ? s.pendingCell : (s.history.at(-1)?.cell ?? null);
+  let html = `<div class="board-wrap"><div class="board" style="--cols:${cols}"><div class="hd"></div>`;
+  for (let c = 0; c < cols; c++) html += `<div class="hd">${COLUMN_LETTERS[c]}</div>`;
+  for (let r = 0; r < rows; r++) {
+    html += `<div class="hd">${r + 1}</div>`;
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c;
+      const val = s.board[i];
+      const k = choosing ? s.candidates.indexOf(i) : -1;
+      const lastCls = i === last ? ' last' : '';
+      const label = cellLabel(s.config, i);
+      if (k >= 0) {
+        html += `<button class="cell cand${v.selected === i ? ' sel' : ''}" data-action="select" data-cell="${i}" aria-label="Choice ${k + 1}, square ${label}">${k + 1}</button>`;
+      } else if (tileCompany(val) >= 0) {
+        const co = COMPANIES[tileCompany(val)];
+        html += `<div class="cell tile${lastCls}" style="--c:${co.color}" title="${label}: ${esc(co.name)}">${co.letter}</div>`;
+      } else if (val === STAR) {
+        html += `<div class="cell star" title="${label}: star">*</div>`;
+      } else if (val === OUTPOST) {
+        html += `<div class="cell outpost${lastCls}" title="${label}: outpost">+</div>`;
+      } else {
+        html += `<div class="cell empty">·</div>`;
+      }
+    }
+  }
+  return html + '</div></div>';
+}
+
+function renderPlace(v: GameView): string {
+  const s = v.state;
+  const name = esc(s.players[s.currentPlayer].name);
+  if (!s.candidates.length) {
+    return `<section class="panel">
+      <p>No legal squares are left, so ${name} must pass.</p>
+      <button class="btn primary" data-action="place">Pass</button>
+    </section>`;
+  }
+  const choices = s.candidates
+    .map(
+      (c, k) => `<button class="choice${v.selected === c ? ' sel' : ''}" data-action="select" data-cell="${c}">
+        <span class="num">${k + 1}</span><span class="sq">${cellLabel(s.config, c)}</span>
+        <span class="what">${describeOutcome(s, c)}</span>
+      </button>`,
+    )
+    .join('');
+  const sel = v.selected;
+  return `<section class="panel">
+    <h3>${name}, choose a square</h3>
+    <div class="choices">${choices}</div>
+    <button class="btn primary big" data-action="place" ${sel === null ? 'disabled' : ''}>
+      ${sel === null ? 'Pick a square' : `Place at ${cellLabel(s.config, sel)}`}
+    </button>
+  </section>`;
+}
+
+function renderBuy(v: GameView): string {
+  const s = v.state;
+  const p = s.players[s.currentPlayer];
+  const events = describeEvents(s, s.pendingEvents);
+  const active = s.companies.map((c, i) => (c.size > 0 ? i : -1)).filter((i) => i >= 0);
+  const cost = purchaseCost(s, v.buys);
+  const rows = active
+    .map(
+      (i) => `<div class="buy-row">
+        <span class="buy-co">${coLabel(i)}</span>
+        <span class="buy-price">${money(s.companies[i].price)}<br><span class="muted">own ${p.shares[i]}</span></span>
+        <span class="stepper">
+          <button class="btn small" data-action="buy-dec" data-co="${i}" ${v.buys[i] === 0 ? 'disabled' : ''} aria-label="Buy one fewer">−</button>
+          <input type="number" inputmode="numeric" min="0" step="1" value="${v.buys[i]}" data-co="${i}" aria-label="Shares to buy">
+          <button class="btn small" data-action="buy-inc" data-co="${i}" ${
+            maxAffordable(s, i, v.buys) <= v.buys[i] ? 'disabled' : ''
+          } aria-label="Buy one more">+</button>
+          <button class="btn small" data-action="buy-max" data-co="${i}">Max</button>
+        </span>
+      </div>`,
+    )
+    .join('');
+  return `<section class="panel">
+    ${events.length ? `<ul class="events">${events.map((e) => `<li>${e}</li>`).join('')}</ul>` : ''}
+    <h3>Buy shares</h3>
+    ${rows || '<p class="muted">No companies to invest in yet.</p>'}
+    <p class="cash-line">Cash ${money(p.cash)}${cost ? ` − ${money(cost)} = <b>${money(p.cash - cost)}</b>` : ''}</p>
+    <button class="btn primary big" data-action="end-turn">End turn</button>
+  </section>`;
+}
+
+function shareInfo(s: GameState): { subject: string; text: string; url: string } {
+  const url = gameUrl(encodeState(s));
+  if (s.phase === 'over') {
+    const top = standings(s)[0];
+    return {
+      subject: 'Star Lanes — final results',
+      text: `Star Lanes is over: ${top.name} wins with ${money(top.worth)}!`,
+      url,
+    };
+  }
+  const next = s.players[s.currentPlayer].name;
+  return {
+    subject: `Star Lanes — your move, ${next}`,
+    text: `Star Lanes: your move, ${next}! (move ${s.moveNumber + 1} of ${s.config.totalMoves})`,
+    url,
+  };
+}
+
+function shareButtons(s: GameState): string {
+  const { subject, text, url } = shareInfo(s);
+  return `<div class="share-row">
+    ${canShareNative() ? '<button class="btn primary" data-action="share-native">Share…</button>' : ''}
+    <a class="btn ${canShareNative() ? '' : 'primary'}" href="${esc(smsHref(`${text} ${url}`))}">Text</a>
+    <a class="btn" href="${esc(mailHref(subject, `${text}\n\n${url}`))}">Email</a>
+    <button class="btn" data-action="copy">Copy link</button>
+  </div>`;
+}
+
+function renderHandoff(v: GameView): string {
+  const next = esc(v.state.players[v.state.currentPlayer].name);
+  return `<section class="panel handoff">
+    <h3>Turn complete — send the game to ${next}</h3>
+    ${shareButtons(v.state)}
+    <p class="or">or, if ${next} is right here:</p>
+    <button class="btn big" data-action="play-here">${next} plays on this device</button>
+  </section>`;
+}
+
+function renderOver(v: GameView): string {
+  const s = v.state;
+  const rows = standings(s)
+    .map(
+      (r, k) => `<li class="${k === 0 ? 'winner' : ''}"><span class="rank">${k === 0 ? '★' : k + 1}</span>
+        <b>${esc(r.name)}</b><span class="worth">${money(r.worth)}</span></li>`,
+    )
+    .join('');
+  return `<section class="panel over">
+    <ol class="standings">${rows}</ol>
+    <h3>Share the results</h3>
+    ${shareButtons(s)}
+    <button class="btn big" data-action="rematch">Rematch</button>
+  </section>`;
+}
+
+function renderMarket(s: GameState): string {
+  const active = s.companies.map((c, i) => (c.size > 0 ? i : -1)).filter((i) => i >= 0);
+  const head = s.players
+    .map((p, i) => `<th class="${i === s.currentPlayer && s.phase !== 'over' ? 'me' : ''}">${esc(p.name)}</th>`)
+    .join('');
+  const rows = active
+    .map(
+      (i) => `<tr><th>${coLabel(i)}</th><td>${money(s.companies[i].price)}</td>${s.players
+        .map((p) => `<td>${p.shares[i] || '·'}</td>`)
+        .join('')}</tr>`,
+    )
+    .join('');
+  return `<section class="panel market">
+    <h3>Market</h3>
+    ${active.length ? '' : '<p class="muted">No companies yet. Place next to a star (*) or outpost (+) to found one.</p>'}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Company</th><th>Price</th>${head}</tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot>
+        <tr><th>Cash</th><td></td>${s.players.map((p) => `<td>${money(p.cash)}</td>`).join('')}</tr>
+        <tr><th>Net worth</th><td></td>${s.players.map((_, i) => `<td><b>${money(netWorth(s, i))}</b></td>`).join('')}</tr>
+      </tfoot>
+    </table></div>
+    <p class="legend muted">* star &nbsp; + outpost &nbsp; ${s.companies
+      .map((c, i) => (c.size > 0 ? badge(i) : ''))
+      .join(' ')}</p>
+  </section>`;
+}
+
+// ---------------------------------------------------------------- events
+
+function syncSetupNames(v: SetupView): void {
+  root.querySelectorAll<HTMLInputElement>('input[data-name]').forEach((el) => {
+    v.names[Number(el.dataset.name)] = el.value;
+  });
+}
+
+async function onClick(e: MouseEvent): Promise<void> {
+  const target = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
+  if (!target || (target as HTMLButtonElement).disabled) return;
+  const action = target.dataset.action;
+  const v = view;
+
+  switch (action) {
+    case 'home':
+      goHome();
+      return;
+    case 'new':
+      view = { name: 'setup', preset: 'classic', length: PRESETS.classic.defaultLength, names: ['', ''] };
+      render(true);
+      return;
+    case 'delete-saved':
+      if (confirm('Forget this game on this device? Anyone with the link can still open it.')) {
+        removeSaved(target.dataset.seed!);
+        render();
+      }
+      return;
+  }
+
+  if (v.name === 'setup') {
+    syncSetupNames(v);
+    if (action === 'add-player' && v.names.length < 4) v.names.push('');
+    if (action === 'remove-player' && v.names.length > 2) v.names.splice(Number(target.dataset.i), 1);
+    if (action === 'start') {
+      const names = v.names.map((n, i) => n.trim().slice(0, MAX_NAME) || `Player ${i + 1}`);
+      const state = newGame(makeConfig(v.preset, v.length), randomSeed(8), names);
+      saveGame(state);
+      history.pushState(null, '', '#' + encodeState(state));
+      view = gameView(state, 'play');
+      render(true);
+      return;
+    }
+    render();
+    return;
+  }
+
+  if (v.name !== 'game') return;
+  const s = v.state;
+  switch (action) {
+    case 'toggle-recap':
+      e.preventDefault();
+      v.recapOpen = !v.recapOpen;
+      break;
+    case 'dismiss-newer':
+      v.newer = null;
+      break;
+    case 'select':
+      v.selected = Number(target.dataset.cell);
+      break;
+    case 'place':
+      v.state = placeTile(s, v.selected);
+      v.selected = null;
+      v.buys.fill(0);
+      break;
+    case 'buy-inc':
+    case 'buy-dec':
+    case 'buy-max': {
+      const i = Number(target.dataset.co);
+      const max = maxAffordable(s, i, v.buys);
+      if (action === 'buy-inc') v.buys[i] = Math.min(max, v.buys[i] + 1);
+      if (action === 'buy-dec') v.buys[i] = Math.max(0, v.buys[i] - 1);
+      if (action === 'buy-max') v.buys[i] = max;
+      break;
+    }
+    case 'end-turn': {
+      const next = finishTurn(s, v.buys);
+      saveGame(next);
+      history.replaceState(null, '', '#' + encodeState(next));
+      view = gameView(next, 'handoff');
+      render(true);
+      return;
+    }
+    case 'play-here':
+      view = gameView(s, 'play');
+      render(true);
+      return;
+    case 'share-native': {
+      const { subject, text, url } = shareInfo(s);
+      await shareNative(subject, text, url);
+      return;
+    }
+    case 'copy': {
+      const ok = await copyText(shareInfo(s).url);
+      showToast(ok ? 'Link copied' : 'Couldn’t copy — copy it from the address bar');
+      return;
+    }
+    case 'rematch':
+      view = {
+        name: 'setup',
+        preset: s.config.preset,
+        length: s.config.totalMoves,
+        names: s.players.map((p) => p.name),
+      };
+      render(true);
+      return;
+    default:
+      return;
+  }
+  render();
+}
+
+function onChange(e: Event): void {
+  const el = e.target as HTMLInputElement | HTMLSelectElement;
+  const v = view;
+  if (v.name === 'setup') {
+    syncSetupNames(v);
+    if (el.name === 'preset') {
+      v.preset = el.value as PresetId;
+      v.length = PRESETS[v.preset].defaultLength;
+    } else if (el.name === 'length') {
+      v.length = Number(el.value);
+    } else {
+      return;
+    }
+    render();
+  } else if (v.name === 'game' && el.dataset.co !== undefined) {
+    const i = Number(el.dataset.co);
+    const wanted = Math.floor(Number(el.value)) || 0;
+    v.buys[i] = 0;
+    v.buys[i] = Math.max(0, Math.min(wanted, maxAffordable(v.state, i, v.buys)));
+    render();
+  }
+}

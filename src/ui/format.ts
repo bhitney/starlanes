@@ -1,0 +1,77 @@
+import { cellLabel, COMPANIES } from '../engine/config';
+import { outcomeFor, placeTile, type GameEvent, type GameState, type TurnRecord } from '../engine/game';
+
+const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ESCAPES[c]);
+
+export const money = (n: number): string => '$' + n.toLocaleString('en-US');
+
+export const badge = (company: number): string =>
+  `<span class="co" style="--c:${COMPANIES[company].color}">${COMPANIES[company].letter}</span>`;
+
+export const coLabel = (company: number): string =>
+  `${badge(company)}<span class="co-name"> ${esc(COMPANIES[company].name)}</span>`;
+
+/** Short HTML phrase for one event, or null if not worth showing. */
+export function describeEvent(state: GameState, e: GameEvent): string | null {
+  const sq = (cell: number) => `<span class="sq">${cellLabel(state.config, cell)}</span>`;
+  const name = (p: number) => `<b>${esc(state.players[p].name)}</b>`;
+  switch (e.type) {
+    case 'outpost':
+      return `outpost at ${sq(e.cell)}`;
+    case 'skip':
+      return 'no legal square — passed';
+    case 'form':
+      return `founded ${coLabel(e.company)} at ${sq(e.cell)}`;
+    case 'extend':
+      return `${coLabel(e.company)} grew at ${sq(e.cell)}`;
+    case 'merge': {
+      const bonuses = e.bonuses
+        .map((b, i) => (b > 0 ? `${name(i)} ${money(b)}` : ''))
+        .filter(Boolean)
+        .join(', ');
+      return `<strong>merger!</strong> ${coLabel(e.survivor)} took over ${coLabel(e.loser)} at ${sq(e.cell)}${
+        bonuses ? ` — bonuses: ${bonuses}` : ''
+      }`;
+    }
+    case 'split':
+      return `${badge(e.company)} split 2-for-1 (now ${money(e.price)})`;
+    case 'dividend':
+      return e.amount > 0 ? `earned ${money(e.amount)} in dividends` : null;
+    case 'buy':
+      return `bought ${e.qty} ${badge(e.company)} for ${money(e.cost)}`;
+  }
+}
+
+export function describeEvents(state: GameState, events: readonly GameEvent[]): string[] {
+  return events.map((e) => describeEvent(state, e)).filter((x): x is string => x !== null);
+}
+
+export function describeTurn(state: GameState, record: TurnRecord): string {
+  const parts = describeEvents(state, record.events);
+  return `<b>${esc(state.players[record.player].name)}</b>: ${parts.join('; ')}`;
+}
+
+/** Preview of what choosing `cell` would do this turn. */
+export function describeOutcome(state: GameState, cell: number): string {
+  const o = outcomeFor(state, cell);
+  if (!o) return 'not allowed';
+  const after = placeTile(state, cell);
+  const split = after.pendingEvents.some((e) => e.type === 'split') ? ' · <strong>splits!</strong>' : '';
+  switch (o.kind) {
+    case 'outpost':
+      return 'new outpost';
+    case 'form':
+      return `founds ${coLabel(o.company)} at ${money(after.companies[o.company].price)} · you get ${
+        state.config.founderShares
+      } shares${split}`;
+    case 'extend':
+      return `grows ${coLabel(o.company)} ${money(state.companies[o.company].price)} → ${money(
+        after.companies[o.company].price,
+      )}${split}`;
+    case 'merge': {
+      const [survivor, ...losers] = o.companies;
+      return `<strong>merger:</strong> ${coLabel(survivor)} takes over ${losers.map(badge).join(' ')}${split}`;
+    }
+  }
+}

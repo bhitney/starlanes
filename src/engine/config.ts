@@ -1,0 +1,117 @@
+export type PresetId = 'classic' | 'expanded';
+
+export interface GameConfig {
+  preset: PresetId;
+  rows: number;
+  cols: number;
+  companyCount: number;
+  totalMoves: number;
+  starChance: number;
+  minPlayers: number;
+  maxPlayers: number;
+  startingCash: number;
+  candidateCount: number;
+  founderShares: number;
+  startPrice: number;
+  starBonus: number;
+  outpostBonus: number;
+  splitPrice: number;
+  /** Dividend paid each turn, as a percentage of holdings value. */
+  dividendPercent: number;
+  /** Merger bonus pool = this multiple of the absorbed company's share price. */
+  mergerBonusMultiple: number;
+}
+
+export interface CompanyInfo {
+  letter: string;
+  name: string;
+  color: string;
+}
+
+export const COMPANIES: readonly CompanyInfo[] = [
+  { letter: 'A', name: 'Altair Starways', color: '#ff5c5c' },
+  { letter: 'B', name: 'Betelgeuse Ltd.', color: '#ffa630' },
+  { letter: 'C', name: 'Capella Freight Co.', color: '#ffe14d' },
+  { letter: 'D', name: 'Denebola Shippers', color: '#5cff7a' },
+  { letter: 'E', name: 'Eridani Expediters', color: '#4dd2ff' },
+  { letter: 'F', name: 'Fomalhaut Ferries', color: '#7b93ff' },
+  { letter: 'G', name: 'Gacrux Galactic', color: '#c77dff' },
+  { letter: 'H', name: 'Hadar Haulers', color: '#ff70c6' },
+  { letter: 'I', name: 'Izar Interstellar', color: '#f2f2f2' },
+  { letter: 'J', name: 'Jabbah Jetways', color: '#d49a6a' },
+];
+
+export interface PresetInfo {
+  id: PresetId;
+  code: string;
+  label: string;
+  description: string;
+  rows: number;
+  cols: number;
+  companyCount: number;
+  lengths: readonly number[];
+  defaultLength: number;
+  starChance: number;
+}
+
+export const PRESETS: Record<PresetId, PresetInfo> = {
+  classic: {
+    id: 'classic',
+    code: 'c',
+    label: 'Classic',
+    description: 'The 1977 original: 9×12 galaxy, 5 companies, 48 moves.',
+    rows: 9,
+    cols: 12,
+    companyCount: 5,
+    lengths: [48],
+    defaultLength: 48,
+    starChance: 0.05,
+  },
+  expanded: {
+    id: 'expanded',
+    code: 'e',
+    label: 'Expanded',
+    description: 'Bigger 16×12 galaxy with 10 companies.',
+    rows: 16,
+    cols: 12,
+    companyCount: 10,
+    lengths: [48, 64, 84],
+    defaultLength: 64,
+    starChance: 0.05,
+  },
+};
+
+export function makeConfig(preset: PresetId, totalMoves?: number): GameConfig {
+  const p = PRESETS[preset];
+  if (!p) throw new Error(`Unknown preset: ${preset}`);
+  const moves = totalMoves ?? p.defaultLength;
+  if (!p.lengths.includes(moves)) throw new Error(`Invalid game length ${moves} for ${p.label}`);
+  return {
+    preset,
+    rows: p.rows,
+    cols: p.cols,
+    companyCount: p.companyCount,
+    totalMoves: moves,
+    starChance: p.starChance,
+    minPlayers: 2,
+    maxPlayers: 4,
+    startingCash: 6000,
+    candidateCount: 5,
+    founderShares: 5,
+    startPrice: 100,
+    starBonus: 500,
+    outpostBonus: 100,
+    splitPrice: 3000,
+    dividendPercent: 5,
+    mergerBonusMultiple: 10,
+  };
+}
+
+export const COLUMN_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+/** Human-readable square name, e.g. "4F" (row number then column letter, as in the original). */
+export function cellLabel(config: GameConfig, cell: number): string {
+  const row = Math.floor(cell / config.cols);
+  const col = cell % config.cols;
+  return `${row + 1}${COLUMN_LETTERS[col]}`;
+}
