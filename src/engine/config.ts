@@ -20,6 +20,8 @@ export interface GameConfig {
   dividendPercent: number;
   /** Merger bonus pool = this multiple of the absorbed company's share price. */
   mergerBonusMultiple: number;
+  /** true: a seeded random player goes first; false: the first listed player does. */
+  randomStart: boolean;
 }
 
 export interface CompanyInfo {
@@ -81,7 +83,7 @@ export const PRESETS: Record<PresetId, PresetInfo> = {
   },
 };
 
-export function makeConfig(preset: PresetId, totalMoves?: number): GameConfig {
+export function makeConfig(preset: PresetId, totalMoves?: number, randomStart = true): GameConfig {
   const p = PRESETS[preset];
   if (!p) throw new Error(`Unknown preset: ${preset}`);
   const moves = totalMoves ?? p.defaultLength;
@@ -104,6 +106,7 @@ export function makeConfig(preset: PresetId, totalMoves?: number): GameConfig {
     splitPrice: 3000,
     dividendPercent: 5,
     mergerBonusMultiple: 10,
+    randomStart,
   };
 }
 

@@ -23,6 +23,7 @@ interface SetupView {
   preset: PresetId;
   length: number;
   names: string[];
+  randomStart: boolean;
 }
 
 interface GameView {
@@ -204,7 +205,16 @@ function renderSetup(v: SetupView): string {
     <section class="panel"><h3>Galaxy</h3>${presets}${lengths}</section>
     <section class="panel"><h3>Players</h3>${players}
       ${v.names.length < 4 ? '<button class="btn" data-action="add-player">+ Add player</button>' : ''}
-      <p class="muted">Turn order starts with a random player.</p>
+      <h3>Who goes first</h3>
+      <label class="option ${v.randomStart ? 'on' : ''}">
+        <input type="radio" name="starter" value="random" ${v.randomStart ? 'checked' : ''}>
+        <span><b>Random player</b></span>
+      </label>
+      <label class="option ${v.randomStart ? '' : 'on'}">
+        <input type="radio" name="starter" value="first" ${v.randomStart ? '' : 'checked'}>
+        <span><b>Player 1</b> <span class="muted">(top of the list)</span></span>
+      </label>
+      <p class="muted">Play then continues down the list.</p>
     </section>
     <button class="btn primary big" data-action="start">Launch</button>
   </main>`;
@@ -460,7 +470,13 @@ async function onClick(e: MouseEvent): Promise<void> {
       goHome();
       return;
     case 'new':
-      view = { name: 'setup', preset: 'classic', length: PRESETS.classic.defaultLength, names: ['', ''] };
+      view = {
+        name: 'setup',
+        preset: 'classic',
+        length: PRESETS.classic.defaultLength,
+        names: ['', ''],
+        randomStart: true,
+      };
       render(true);
       return;
     case 'delete-saved':
@@ -477,7 +493,7 @@ async function onClick(e: MouseEvent): Promise<void> {
     if (action === 'remove-player' && v.names.length > 2) v.names.splice(Number(target.dataset.i), 1);
     if (action === 'start') {
       const names = v.names.map((n, i) => n.trim().slice(0, MAX_NAME) || `Player ${i + 1}`);
-      const state = newGame(makeConfig(v.preset, v.length), randomSeed(8), names);
+      const state = newGame(makeConfig(v.preset, v.length, v.randomStart), randomSeed(8), names);
       saveGame(state);
       history.pushState(null, '', '#' + encodeState(state));
       view = gameView(state, 'play');
@@ -544,6 +560,7 @@ async function onClick(e: MouseEvent): Promise<void> {
         preset: s.config.preset,
         length: s.config.totalMoves,
         names: s.players.map((p) => p.name),
+        randomStart: s.config.randomStart,
       };
       render(true);
       return;
@@ -563,6 +580,8 @@ function onChange(e: Event): void {
       v.length = PRESETS[v.preset].defaultLength;
     } else if (el.name === 'length') {
       v.length = Number(el.value);
+    } else if (el.name === 'starter') {
+      v.randomStart = el.value === 'random';
     } else {
       return;
     }

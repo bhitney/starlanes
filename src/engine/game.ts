@@ -88,7 +88,7 @@ export function newGame(config: GameConfig, seed: string, names: string[]): Game
   for (let i = 0; i < config.rows * config.cols; i++) {
     board.push(mapRng() < config.starChance ? STAR : EMPTY);
   }
-  const firstPlayer = Math.floor(rngFor(seed, 'first')() * names.length);
+  const firstPlayer = config.randomStart ? Math.floor(rngFor(seed, 'first')() * names.length) : 0;
   const state: GameState = {
     config,
     seed,

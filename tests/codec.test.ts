@@ -34,6 +34,21 @@ describe('game links', () => {
     expect(decodeState(encodeState(s)).moveNumber).toBe(0);
   });
 
+  it('lets player 1 start, and keeps that choice in the link', () => {
+    const names = ['A', 'B', 'C', 'D'];
+    const seed = ['s1', 's2', 's3', 's4', 's5'].find((x) => newGame(makeConfig('classic'), x, names).firstPlayer !== 0)!;
+    expect(seed).toBeDefined();
+    const s = newGame(makeConfig('classic', 48, false), seed, names);
+    expect(s.firstPlayer).toBe(0);
+    expect(s.currentPlayer).toBe(0);
+    expect(encodeState(s)).toBe(`1.c48o.${seed}.A~B~C~D.`);
+    const back = decodeState(encodeState(s));
+    expect(back.config.randomStart).toBe(false);
+    expect(back.firstPlayer).toBe(0);
+    // Links without the suffix (including older ones) keep the random first player.
+    expect(decodeState(`1.c48.${seed}.A~B~C~D.`).firstPlayer).not.toBe(0);
+  });
+
   it('stays short enough to text', () => {
     const link = encodeState(playSome(84));
     expect(link.length).toBeLessThan(800);

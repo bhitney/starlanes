@@ -8,7 +8,7 @@ import { replay, type GameState, type TurnInput } from './game';
  *    |  |     |        |       └ turns: 2-char base36 square ("zz" = no square), then buys like "a3" (company A × 3)
  *    |  |     |        └ player names, "~" separated, percent-encoded
  *    |  |     └ seed
- *    |  └ preset code + game length
+ *    |  └ preset code + game length, then "o" if players go in listed order (no suffix = random first player)
  *    └ format version
  */
 export const FORMAT_VERSION = '1';
@@ -59,7 +59,7 @@ export function encodeSpec(spec: GameSpec): string {
   const preset = PRESETS[spec.config.preset];
   return [
     FORMAT_VERSION,
-    preset.code + spec.config.totalMoves,
+    preset.code + spec.config.totalMoves + (spec.config.randomStart ? '' : 'o'),
     spec.seed,
     spec.names.map(encodeName).join('~'),
     spec.turns.map(encodeTurn).join('-'),
@@ -72,12 +72,12 @@ export function decodeSpec(fragment: string): GameSpec {
   if (parts.length !== 5) throw new CodecError('Not a Star Lanes game link');
   const [version, configCode, seed, namesPart, turnsPart] = parts;
   if (version !== FORMAT_VERSION) throw new CodecError(`Unsupported link version ${version}`);
-  const cm = /^([a-z])(\d+)$/.exec(configCode);
+  const cm = /^([a-z])(\d+)(o?)$/.exec(configCode);
   const preset = cm && (Object.keys(PRESETS) as PresetId[]).find((id) => PRESETS[id].code === cm[1]);
   if (!cm || !preset) throw new CodecError('Unknown game type');
   let config: GameConfig;
   try {
-    config = makeConfig(preset, Number(cm[2]));
+    config = makeConfig(preset, Number(cm[2]), cm[3] !== 'o');
   } catch (e) {
     throw new CodecError((e as Error).message);
   }

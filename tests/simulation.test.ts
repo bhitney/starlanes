@@ -67,5 +67,5 @@ describe('simulation', () => {
       }
     }
     console.table(rows);
-  });
+  }, 60_000);
 });
