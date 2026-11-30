@@ -3,18 +3,23 @@ import { makeConfig } from '../src/engine/config';
 import {
   applyFinish,
   applyPlace,
+  BLACK_HOLE,
   companyTile,
   EMPTY,
   finishTurn,
   legalCells,
+  nearHole,
+  netWorth,
   newGame,
   OUTPOST,
   outcomeFor,
   placeTile,
   replay,
   RuleError,
+  sharePrice,
   STAR,
   tradeLimits,
+  type GameState,
 } from '../src/engine/game';
 import { blankGame, offer, sq } from './helpers';
 
@@ -220,5 +225,94 @@ describe('buying', () => {
     const s = newGame(makeConfig('classic'), 'q', ['A', 'B']);
     const notOffered = s.board.findIndex((v, i) => v === EMPTY && !s.candidates.includes(i));
     expect(() => placeTile(s, notOffered)).toThrow(RuleError);
+  });
+});
+
+describe('black hole variant', () => {
+  /** Lays company `c` on the given squares and puts the hole at `hole`. */
+  function setup(c: number, cells: string[], hole: string, price = 500): GameState {
+    const s = blankGame('classic', 2, { blackHole: true });
+    for (const label of cells) s.board[sq(s, label)] = companyTile(c);
+    s.companies[c].size = cells.length;
+    s.companies[c].price = price;
+    s.hole = sq(s, hole);
+    s.board[s.hole] = BLACK_HOLE;
+    return s;
+  }
+
+  /** Ends the second player's turn, which completes a round and forces the hole to drift. */
+  function endRound(s: GameState): void {
+    s.config.holeMoveChance = 1;
+    s.moveNumber = 1;
+    s.currentPlayer = 1;
+    s.phase = 'buy';
+    applyFinish(s, []);
+  }
+
+  it('places one hole on an empty square, without changing the star map', () => {
+    const plain = newGame(makeConfig('classic'), 'map', ['A', 'B']);
+    const holed = newGame(makeConfig('classic', 48, { blackHole: true }), 'map', ['A', 'B']);
+    expect(holed.hole).not.toBeNull();
+    expect(plain.hole).toBeNull();
+    expect(plain.board[holed.hole!]).toBe(EMPTY);
+    expect(holed.board.filter((v) => v === BLACK_HOLE)).toHaveLength(1);
+    expect(holed.board.map((v, i) => (i === holed.hole ? EMPTY : v))).toEqual(plain.board);
+    expect(holed.candidates).not.toContain(holed.hole);
+    expect(outcomeFor(holed, holed.hole!)).toBeNull();
+  });
+
+  it('halves the share price only while a company borders the hole', () => {
+    const s = setup(0, ['5E', '5F'], '5G', 700);
+    s.players[0].shares[0] = 10;
+    expect(nearHole(s, 0)).toBe(true);
+    expect(sharePrice(s, 0)).toBe(350);
+    expect(netWorth(s, 0)).toBe(s.players[0].cash + 3500);
+    expect(tradeLimits(s, 0, []).max).toBe(Math.floor(s.players[0].cash / 350));
+    s.board[s.hole!] = EMPTY;
+    s.hole = sq(s, '9L');
+    s.board[s.hole] = BLACK_HOLE;
+    expect(nearHole(s, 0)).toBe(false);
+    expect(sharePrice(s, 0)).toBe(700);
+  });
+
+  it('drifts, leaving empty space and shrinking the company it swallows', () => {
+    // From 1A the hole can only reach 1B or 2A, both of which belong to Altair.
+    const s = setup(0, ['1B', '2A', '2B', '3B'], '1A', 900);
+    endRound(s);
+    const [hole] = s.history[0].events.filter((e) => e.type === 'hole');
+    expect(hole).toMatchObject({ from: sq(s, '1A'), swallowed: 'company', company: 0 });
+    expect(s.board[sq(s, '1A')]).toBe(EMPTY);
+    expect(s.board[s.hole!]).toBe(BLACK_HOLE);
+    expect(s.companies[0]).toMatchObject({ size: 3, price: 800 });
+  });
+
+  it('bankrupts a company that falls below two squares', () => {
+    const s = setup(0, ['1B', '2A'], '1A');
+    s.players[0].shares[0] = 7;
+    s.players[1].shares[0] = 3;
+    endRound(s);
+    expect(s.history[0].events).toContainEqual({ type: 'bankrupt', company: 0, lost: [7, 3] });
+    expect(s.board.some((v) => v === companyTile(0))).toBe(false);
+    expect(s.companies[0].size).toBe(0);
+    expect(s.players.map((p) => p.shares[0])).toEqual([0, 0]);
+  });
+
+  it('only drifts at the end of a round', () => {
+    const s = setup(0, ['1B', '2A'], '1A');
+    s.config.holeMoveChance = 1;
+    s.phase = 'buy';
+    applyFinish(s, []);
+    expect(s.hole).toBe(sq(s, '1A'));
+  });
+
+  it('replays the same drifts from the seed', () => {
+    const play = () => {
+      let s = newGame(makeConfig('classic', 48, { blackHole: true }), 'drift', ['A', 'B', 'C']);
+      while (s.phase !== 'over') s = finishTurn(placeTile(s, s.candidates[0] ?? null), []);
+      return s;
+    };
+    const a = play();
+    expect(a.history.flatMap((h) => h.events).filter((e) => e.type === 'hole').length).toBeGreaterThan(0);
+    expect(replay(a.config, a.seed, a.players.map((p) => p.name), a.history.map((h) => ({ cell: h.cell, buys: h.buys })))).toEqual(play());
   });
 });

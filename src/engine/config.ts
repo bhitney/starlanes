@@ -26,11 +26,20 @@ export interface GameConfig {
   tileBonus: number;
   /** House rule: players may sell shares at the current price. */
   allowSelling: boolean;
+  /** Variant: one black hole drifts around the map, swallowing whatever it moves onto. */
+  blackHole: boolean;
+  /** Chance, at the end of each round, that the black hole drifts one square. */
+  holeMoveChance: number;
+  /** Share-price discount for a company while any of its squares borders the black hole. */
+  holePenaltyPercent: number;
+  /** A company left with fewer squares than this after the black hole swallows one goes bankrupt. */
+  holeMinSize: number;
 }
 
 export interface ConfigOptions {
   randomStart?: boolean;
   allowSelling?: boolean;
+  blackHole?: boolean;
   /** Links from before the per-tile price fix replay without it. */
   legacyPricing?: boolean;
 }
@@ -63,6 +72,8 @@ export interface PresetInfo {
   cols: number;
   companyCount: number;
   lengths: readonly number[];
+  /** Lengths no longer offered, still accepted so older links keep working. */
+  legacyLengths: readonly number[];
   defaultLength: number;
   starChance: number;
 }
@@ -72,11 +83,12 @@ export const PRESETS: Record<PresetId, PresetInfo> = {
     id: 'classic',
     code: 'c',
     label: 'Classic',
-    description: 'The 1977 original: 9×12 galaxy, 5 companies, 48 moves.',
+    description: 'The 1977 original: 9×12 galaxy, 5 companies (48 moves in the original).',
     rows: 9,
     cols: 12,
     companyCount: 5,
-    lengths: [48],
+    lengths: [12, 24, 36, 48, 60, 72],
+    legacyLengths: [],
     defaultLength: 48,
     starChance: 0.05,
   },
@@ -88,18 +100,21 @@ export const PRESETS: Record<PresetId, PresetInfo> = {
     rows: 16,
     cols: 12,
     companyCount: 10,
-    lengths: [48, 64, 84],
-    defaultLength: 64,
+    lengths: [12, 24, 36, 48, 60, 72, 84, 96],
+    legacyLengths: [64],
+    defaultLength: 72,
     starChance: 0.05,
   },
 };
 
 export function makeConfig(preset: PresetId, totalMoves?: number, options: ConfigOptions = {}): GameConfig {
-  const { randomStart = true, allowSelling = false, legacyPricing = false } = options;
+  const { randomStart = true, allowSelling = false, blackHole = false, legacyPricing = false } = options;
   const p = PRESETS[preset];
   if (!p) throw new Error(`Unknown preset: ${preset}`);
   const moves = totalMoves ?? p.defaultLength;
-  if (!p.lengths.includes(moves)) throw new Error(`Invalid game length ${moves} for ${p.label}`);
+  if (!p.lengths.includes(moves) && !p.legacyLengths.includes(moves)) {
+    throw new Error(`Invalid game length ${moves} for ${p.label}`);
+  }
   return {
     preset,
     rows: p.rows,
@@ -121,6 +136,10 @@ export function makeConfig(preset: PresetId, totalMoves?: number, options: Confi
     randomStart,
     tileBonus: legacyPricing ? 0 : 100,
     allowSelling,
+    blackHole,
+    holeMoveChance: 0.1,
+    holePenaltyPercent: 50,
+    holeMinSize: 2,
   };
 }
 

@@ -1,15 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { decodeState, encodeState } from '../src/engine/codec';
-import { makeConfig, PRESETS, type PresetId } from '../src/engine/config';
-import { applyFinish, applyPlace, maxAffordable, newGame, standings, tileCompany } from '../src/engine/game';
+import { makeConfig, PRESETS, type ConfigOptions, type PresetId } from '../src/engine/config';
+import {
+  applyFinish,
+  applyPlace,
+  BLACK_HOLE,
+  maxAffordable,
+  newGame,
+  standings,
+  tileCompany,
+} from '../src/engine/game';
 import { mulberry32 } from '../src/engine/rng';
 
 /** Plays whole games with a simple random-greedy bot and checks invariants after every turn. */
-function simulate(preset: PresetId, length: number, games: number) {
-  const stats = { formed: 0, merges: 0, splits: 0, skips: 0, winnerWorth: 0, activeAtEnd: 0 };
+function simulate(preset: PresetId, length: number, games: number, options: ConfigOptions = {}) {
+  const stats = { formed: 0, merges: 0, splits: 0, skips: 0, drifts: 0, bankrupt: 0, winnerWorth: 0, activeAtEnd: 0 };
   for (let g = 0; g < games; g++) {
     const rng = mulberry32(g + 1);
-    const s = newGame(makeConfig(preset, length), `sim${g}`, ['A', 'B', 'C']);
+    const s = newGame(makeConfig(preset, length, options), `sim${g}`, ['A', 'B', 'C']);
     while (s.phase !== 'over') {
       const cell = s.candidates.length ? s.candidates[Math.floor(rng() * s.candidates.length)] : null;
       applyPlace(s, cell);
@@ -26,6 +34,10 @@ function simulate(preset: PresetId, length: number, games: number) {
         buys[pick] = Math.floor(maxAffordable(s, pick, buys) * rng());
       }
       applyFinish(s, buys);
+      for (const e of s.history[s.history.length - 1].events) {
+        if (e.type === 'hole') stats.drifts++;
+        if (e.type === 'bankrupt') stats.bankrupt++;
+      }
 
       // Invariants: board sizes match company sizes, nothing negative.
       const counts = new Array(s.config.companyCount).fill(0);
@@ -39,19 +51,26 @@ function simulate(preset: PresetId, length: number, games: number) {
         });
       }
       s.companies.forEach((c) => expect(c.price).toBeLessThan(s.config.splitPrice));
+      const holes = s.board.flatMap((v, i) => (v === BLACK_HOLE ? [i] : []));
+      expect(holes).toEqual(s.hole === null ? [] : [s.hole]);
+      expect(s.candidates).not.toContain(s.hole);
     }
     expect(s.moveNumber).toBe(length);
-    expect(decodeState(encodeState(s)).players).toEqual(s.players);
+    const replayed = decodeState(encodeState(s));
+    expect(replayed.players).toEqual(s.players);
+    expect(replayed.board).toEqual(s.board);
     stats.winnerWorth += standings(s)[0].worth;
     stats.activeAtEnd += s.companies.filter((c) => c.size > 0).length;
   }
   return {
-    preset: `${preset}/${length}`,
+    preset: `${preset}/${length}${options.blackHole ? '/hole' : ''}`,
     formedPerGame: +(stats.formed / games).toFixed(1),
     mergesPerGame: +(stats.merges / games).toFixed(1),
     splitsPerGame: +(stats.splits / games).toFixed(1),
     activeAtEnd: +(stats.activeAtEnd / games).toFixed(1),
     skipsPerGame: +(stats.skips / games).toFixed(2),
+    driftsPerGame: +(stats.drifts / games).toFixed(2),
+    bankruptPerGame: +(stats.bankrupt / games).toFixed(2),
     avgWinnerWorth: Math.round(stats.winnerWorth / games),
   };
 }
@@ -60,10 +79,16 @@ describe('simulation', () => {
   it('plays many full games without breaking invariants', () => {
     const rows = [];
     for (const id of Object.keys(PRESETS) as PresetId[]) {
-      for (const len of PRESETS[id].lengths) {
-        const r = simulate(id, len, 60);
-        expect(r.formedPerGame).toBeGreaterThan(1);
-        rows.push(r);
+      const lengths = PRESETS[id].lengths;
+      // Shortest, standard and longest keep the run quick while covering the range.
+      const sample = [...new Set([lengths[0], PRESETS[id].defaultLength, lengths[lengths.length - 1]])];
+      for (const len of sample) {
+        for (const blackHole of [false, true]) {
+          const r = simulate(id, len, 40, { blackHole });
+          expect(r.formedPerGame).toBeGreaterThan(len >= 36 ? 1 : 0.3);
+          if (blackHole && len >= 48) expect(r.driftsPerGame).toBeGreaterThan(0);
+          rows.push(r);
+        }
       }
     }
     console.table(rows);

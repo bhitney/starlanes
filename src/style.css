@@ -233,6 +233,15 @@ select:focus,
   color: #fff6a8;
 }
 
+.glyph.hole {
+  color: #d6b3ff;
+}
+
+.hazard {
+  color: #d6b3ff;
+  white-space: nowrap;
+}
+
 .saved {
   list-style: none;
   margin: 0;
@@ -354,6 +363,14 @@ select:focus,
 .cell.outpost {
   color: #9fb4ff;
   font-weight: 700;
+}
+
+.cell.hole {
+  background: radial-gradient(circle, #000 35%, #5a2a8a 75%, transparent 100%);
+  color: #d6b3ff;
+  font-weight: 700;
+  border-radius: 50%;
+  box-shadow: 0 0 8px rgba(170, 100, 255, 0.8);
 }
 
 .cell.tile {

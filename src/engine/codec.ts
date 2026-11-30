@@ -10,7 +10,7 @@ import { replay, type GameState, type TurnInput } from './game';
  *    |  |     |        └ player names, "~" separated, percent-encoded
  *    |  |     └ seed
  *    |  └ preset code + game length, then "o" if players go in listed order (no suffix = random first player),
- *    |    then "s" if selling is allowed
+ *    |    then "s" if selling is allowed, then "h" if the black hole variant is on
  *    └ format version. Version 1 links predate the $100-per-tile price rule and replay without it.
  */
 export const FORMAT_VERSION = '2';
@@ -67,12 +67,14 @@ export function encodeSpec(spec: GameSpec): string {
   const preset = PRESETS[spec.config.preset];
   const legacy = spec.config.tileBonus === 0;
   if (legacy && spec.config.allowSelling) throw new CodecError('Legacy games cannot allow selling');
+  if (legacy && spec.config.blackHole) throw new CodecError('Legacy games cannot have a black hole');
   return [
     legacy ? LEGACY_VERSION : FORMAT_VERSION,
     preset.code +
       spec.config.totalMoves +
       (spec.config.randomStart ? '' : 'o') +
-      (spec.config.allowSelling ? 's' : ''),
+      (spec.config.allowSelling ? 's' : '') +
+      (spec.config.blackHole ? 'h' : ''),
     spec.seed,
     spec.names.map(encodeName).join('~'),
     spec.turns.map(encodeTurn).join('-'),
@@ -86,7 +88,7 @@ export function decodeSpec(fragment: string): GameSpec {
   const [version, configCode, seed, namesPart, turnsPart] = parts;
   const legacy = version === LEGACY_VERSION;
   if (version !== FORMAT_VERSION && !legacy) throw new CodecError(`Unsupported link version ${version}`);
-  const cm = (legacy ? /^([a-z])(\d+)(o?)()$/ : /^([a-z])(\d+)(o?)(s?)$/).exec(configCode);
+  const cm = (legacy ? /^([a-z])(\d+)(o?)()()$/ : /^([a-z])(\d+)(o?)(s?)(h?)$/).exec(configCode);
   const preset = cm && (Object.keys(PRESETS) as PresetId[]).find((id) => PRESETS[id].code === cm[1]);
   if (!cm || !preset) throw new CodecError('Unknown game type');
   let config: GameConfig;
@@ -94,6 +96,7 @@ export function decodeSpec(fragment: string): GameSpec {
     config = makeConfig(preset, Number(cm[2]), {
       randomStart: cm[3] !== 'o',
       allowSelling: cm[4] === 's',
+      blackHole: cm[5] === 'h',
       legacyPricing: legacy,
     });
   } catch (e) {

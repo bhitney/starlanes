@@ -1,12 +1,15 @@
 import { decodeState, encodeState } from '../engine/codec';
 import { cellLabel, COLUMN_LETTERS, COMPANIES, makeConfig, PRESETS, type PresetId } from '../engine/config';
 import {
+  BLACK_HOLE,
   finishTurn,
+  nearHole,
   netWorth,
   newGame,
   OUTPOST,
   placeTile,
   purchaseCost,
+  sharePrice,
   STAR,
   standings,
   tileCompany,
@@ -25,6 +28,7 @@ interface SetupView {
   names: string[];
   randomStart: boolean;
   allowSelling: boolean;
+  blackHole: boolean;
 }
 
 interface GameView {
@@ -167,6 +171,13 @@ function renderHome(): string {
           In the original, stock may never be sold; you can turn on selling (at the current price) when you set up a game.</li>
         <li>The richest player (cash + shares) after the last move wins.</li>
       </ul>
+      <h4>Optional: black hole</h4>
+      <ul>
+        <li>One black hole <span class="glyph hole">@</span> sits on the map. Its square can’t be played.</li>
+        <li>While a company borders it, that company’s shares trade at <b>half price</b> (dividends and net worth too). The penalty lifts when the hole moves away.</li>
+        <li>At the end of each round there’s a <b>10% chance</b> it drifts one square up, down, left or right, swallowing whatever is there.</li>
+        <li>A swallowed company square costs that company a square and $100 a share. A company left with fewer than 2 squares <b>goes bankrupt</b>: its shares become worthless and it leaves the map.</li>
+      </ul>
       <h4>Playing by text</h4>
       <p>The whole game lives in the link. When you finish your turn, text the link to the next player.
       They play and text it on. Use the newest link each time — older links still work, but they rewind the game.</p>
@@ -184,14 +195,20 @@ function renderSetup(v: SetupView): string {
       </label>`,
     )
     .join('');
-  const lengths =
-    preset.lengths.length > 1
-      ? `<label class="field">Game length
-          <select name="length">${preset.lengths
-            .map((l) => `<option value="${l}" ${l === v.length ? 'selected' : ''}>${l} moves</option>`)
-            .join('')}</select>
-        </label>`
-      : `<p class="muted">${v.length} moves in total.</p>`;
+  const perPlayer = (l: number): string => {
+    const each = l / v.names.length;
+    return Number.isInteger(each) ? ` (${each} each)` : '';
+  };
+  const lengths = `<label class="field">Game length
+      <select name="length">${preset.lengths
+        .map(
+          (l) =>
+            `<option value="${l}" ${l === v.length ? 'selected' : ''}>${l} moves${perPlayer(l)}${
+              l === preset.defaultLength ? ' — standard' : ''
+            }</option>`,
+        )
+        .join('')}</select>
+    </label>`;
   const players = v.names
     .map(
       (n, i) => `<div class="player-row">
@@ -226,6 +243,16 @@ function renderSetup(v: SetupView): string {
       <label class="option ${v.allowSelling ? 'on' : ''}">
         <input type="radio" name="selling" value="yes" ${v.allowSelling ? 'checked' : ''}>
         <span><b>Allow selling</b> <span class="muted">(at the current share price, as in later versions)</span></span>
+      </label>
+    </section>
+    <section class="panel"><h3>Hazards</h3>
+      <label class="option ${v.blackHole ? '' : 'on'}">
+        <input type="radio" name="hazard" value="none" ${v.blackHole ? '' : 'checked'}>
+        <span><b>None</b> <span class="muted">(the 1977 original — prices only go up)</span></span>
+      </label>
+      <label class="option ${v.blackHole ? 'on' : ''}">
+        <input type="radio" name="hazard" value="hole" ${v.blackHole ? 'checked' : ''}>
+        <span><b>Black hole</b> <span class="muted">(drifts now and then, swallowing squares; bordering companies trade at half price and can go bankrupt)</span></span>
       </label>
     </section>
     <button class="btn primary big" data-action="start">Launch</button>
@@ -312,6 +339,8 @@ function renderBoard(v: GameView): string {
         html += `<div class="cell tile${lastCls}" style="--c:${co.color}" title="${label}: ${esc(co.name)}">${co.letter}</div>`;
       } else if (val === STAR) {
         html += `<div class="cell star" title="${label}: star">*</div>`;
+      } else if (val === BLACK_HOLE) {
+        html += `<div class="cell hole" title="${label}: black hole">@</div>`;
       } else if (val === OUTPOST) {
         html += `<div class="cell outpost${lastCls}" title="${label}: outpost">+</div>`;
       } else {
@@ -363,7 +392,7 @@ function renderBuy(v: GameView): string {
       const note = q < 0 ? `<br><span class="sell-note">selling ${-q}</span>` : '';
       return `<div class="buy-row">
         <span class="buy-co">${coLabel(i)}</span>
-        <span class="buy-price">${money(s.companies[i].price)}<br><span class="muted">own ${p.shares[i]}</span>${note}</span>
+        <span class="buy-price">${priceTag(s, i)}<br><span class="muted">own ${p.shares[i]}</span>${note}</span>
         <span class="stepper">
           <button class="btn small" data-action="buy-dec" data-co="${i}" ${q <= min ? 'disabled' : ''} aria-label="${
             selling ? 'One fewer (sell)' : 'Buy one fewer'
@@ -448,6 +477,16 @@ function renderOver(v: GameView): string {
   </section>`;
 }
 
+/** Current trading price, flagged when the black hole has halved it. */
+function priceTag(s: GameState, company: number): string {
+  const price = money(sharePrice(s, company));
+  return nearHole(s, company)
+    ? `<span class="hazard" title="Half price while bordering the black hole (normally ${money(
+        s.companies[company].price,
+      )})">⚠ ${price}</span>`
+    : price;
+}
+
 function renderMarket(s: GameState): string {
   const active = s.companies.map((c, i) => (c.size > 0 ? i : -1)).filter((i) => i >= 0);
   const head = s.players
@@ -455,7 +494,7 @@ function renderMarket(s: GameState): string {
     .join('');
   const rows = active
     .map(
-      (i) => `<tr><th>${coLabel(i)}</th><td>${money(s.companies[i].price)}</td>${s.players
+      (i) => `<tr><th>${coLabel(i)}</th><td>${priceTag(s, i)}</td>${s.players
         .map((p) => `<td>${p.shares[i] || '·'}</td>`)
         .join('')}</tr>`,
     )
@@ -471,9 +510,9 @@ function renderMarket(s: GameState): string {
         <tr><th>Net worth</th><td></td>${s.players.map((_, i) => `<td><b>${money(netWorth(s, i))}</b></td>`).join('')}</tr>
       </tfoot>
     </table></div>
-    <p class="legend muted">* star &nbsp; + outpost &nbsp; ${s.companies
-      .map((c, i) => (c.size > 0 ? badge(i) : ''))
-      .join(' ')}</p>
+    <p class="legend muted">* star &nbsp; + outpost &nbsp; ${
+      s.hole !== null ? '@ black hole (<span class="hazard">⚠</span> half price while bordering it) &nbsp; ' : ''
+    }${s.companies.map((c, i) => (c.size > 0 ? badge(i) : '')).join(' ')}</p>
   </section>`;
 }
 
@@ -503,6 +542,7 @@ async function onClick(e: MouseEvent): Promise<void> {
         names: ['', ''],
         randomStart: true,
         allowSelling: false,
+        blackHole: false,
       };
       render(true);
       return;
@@ -520,7 +560,11 @@ async function onClick(e: MouseEvent): Promise<void> {
     if (action === 'remove-player' && v.names.length > 2) v.names.splice(Number(target.dataset.i), 1);
     if (action === 'start') {
       const names = v.names.map((n, i) => n.trim().slice(0, MAX_NAME) || `Player ${i + 1}`);
-      const config = makeConfig(v.preset, v.length, { randomStart: v.randomStart, allowSelling: v.allowSelling });
+      const config = makeConfig(v.preset, v.length, {
+        randomStart: v.randomStart,
+        allowSelling: v.allowSelling,
+        blackHole: v.blackHole,
+      });
       const state = newGame(config, randomSeed(8), names);
       saveGame(state);
       history.pushState(null, '', '#' + encodeState(state));
@@ -584,17 +628,20 @@ async function onClick(e: MouseEvent): Promise<void> {
       showToast(ok ? 'Link copied' : 'Couldn’t copy — copy it from the address bar');
       return;
     }
-    case 'rematch':
+    case 'rematch': {
+      const preset = PRESETS[s.config.preset];
       view = {
         name: 'setup',
         preset: s.config.preset,
-        length: s.config.totalMoves,
+        length: preset.lengths.includes(s.config.totalMoves) ? s.config.totalMoves : preset.defaultLength,
         names: s.players.map((p) => p.name),
         randomStart: s.config.randomStart,
         allowSelling: s.config.allowSelling,
+        blackHole: s.config.blackHole,
       };
       render(true);
       return;
+    }
     default:
       return;
   }
@@ -615,6 +662,8 @@ function onChange(e: Event): void {
       v.randomStart = el.value === 'random';
     } else if (el.name === 'selling') {
       v.allowSelling = el.value === 'yes';
+    } else if (el.name === 'hazard') {
+      v.blackHole = el.value === 'hole';
     } else {
       return;
     }

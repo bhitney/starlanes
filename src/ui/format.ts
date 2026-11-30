@@ -1,5 +1,13 @@
 import { cellLabel, COMPANIES } from '../engine/config';
-import { outcomeFor, placeTile, type GameEvent, type GameState, type TurnRecord } from '../engine/game';
+import {
+  nearHole,
+  outcomeFor,
+  placeTile,
+  sharePrice,
+  type GameEvent,
+  type GameState,
+  type TurnRecord,
+} from '../engine/game';
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ESCAPES[c]);
@@ -42,6 +50,22 @@ export function describeEvent(state: GameState, e: GameEvent): string | null {
       return `bought ${e.qty} ${badge(e.company)} for ${money(e.cost)}`;
     case 'sell':
       return `sold ${e.qty} ${badge(e.company)} for ${money(e.proceeds)}`;
+    case 'hole': {
+      const what =
+        e.swallowed === 'company'
+          ? `, swallowing a square of ${coLabel(e.company)}`
+          : e.swallowed === 'nothing'
+            ? ''
+            : `, swallowing ${e.swallowed === 'star' ? 'a star' : 'an outpost'}`;
+      return `<strong>the black hole drifted</strong> from ${sq(e.from)} to ${sq(e.to)}${what}`;
+    }
+    case 'bankrupt': {
+      const losers = e.lost
+        .map((n, i) => (n > 0 ? `${name(i)} lost ${n} share${n === 1 ? '' : 's'}` : ''))
+        .filter(Boolean)
+        .join(', ');
+      return `<strong>${coLabel(e.company)} went bankrupt!</strong>${losers ? ` — ${losers}` : ''}`;
+    }
   }
 }
 
@@ -54,6 +78,9 @@ export function describeTurn(state: GameState, record: TurnRecord): string {
   return `<b>${esc(state.players[record.player].name)}</b>: ${parts.join('; ')}`;
 }
 
+const hazard = (state: GameState, company: number): string =>
+  nearHole(state, company) ? ' · <span class="hazard">near the black hole</span>' : '';
+
 /** Preview of what choosing `cell` would do this turn. */
 export function describeOutcome(state: GameState, cell: number): string {
   const o = outcomeFor(state, cell);
@@ -64,13 +91,13 @@ export function describeOutcome(state: GameState, cell: number): string {
     case 'outpost':
       return 'new outpost';
     case 'form':
-      return `founds ${coLabel(o.company)} at ${money(after.companies[o.company].price)} · you get ${
+      return `founds ${coLabel(o.company)} at ${money(sharePrice(after, o.company))} · you get ${
         state.config.founderShares
-      } shares${split}`;
+      } shares${split}${hazard(after, o.company)}`;
     case 'extend':
-      return `grows ${coLabel(o.company)} ${money(state.companies[o.company].price)} → ${money(
-        after.companies[o.company].price,
-      )}${split}`;
+      return `grows ${coLabel(o.company)} ${money(sharePrice(state, o.company))} → ${money(
+        sharePrice(after, o.company),
+      )}${split}${hazard(after, o.company)}`;
     case 'merge': {
       const [survivor, ...losers] = o.companies;
       return `<strong>merger:</strong> ${coLabel(survivor)} takes over ${losers.map(badge).join(' ')}${split}`;

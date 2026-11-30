@@ -4,6 +4,7 @@ import { rngFor } from './rng';
 export const EMPTY = 0;
 export const OUTPOST = 1;
 export const STAR = 2;
+export const BLACK_HOLE = 3;
 const COMPANY_BASE = 10;
 
 export const companyTile = (company: number): number => COMPANY_BASE + company;
@@ -44,7 +45,11 @@ export type GameEvent =
   | { type: 'split'; company: number; price: number }
   | { type: 'dividend'; player: number; amount: number }
   | { type: 'buy'; player: number; company: number; qty: number; cost: number }
-  | { type: 'sell'; player: number; company: number; qty: number; proceeds: number };
+  | { type: 'sell'; player: number; company: number; qty: number; proceeds: number }
+  /** The black hole drifted from `from` to `to`, swallowing what was there (`company` is -1 unless a company square). */
+  | { type: 'hole'; from: number; to: number; swallowed: 'nothing' | 'star' | 'outpost' | 'company'; company: number }
+  /** A company shrank below the minimum size; `lost` is each player's now-worthless share count. */
+  | { type: 'bankrupt'; company: number; lost: number[] };
 
 export interface TurnInput {
   /** Chosen square, or null when no legal square was available. */
@@ -64,6 +69,8 @@ export interface GameState {
   config: GameConfig;
   seed: string;
   board: number[];
+  /** Square holding the black hole, when that variant is on. */
+  hole: number | null;
   companies: Company[];
   players: Player[];
   firstPlayer: number;
@@ -89,11 +96,13 @@ export function newGame(config: GameConfig, seed: string, names: string[]): Game
   for (let i = 0; i < config.rows * config.cols; i++) {
     board.push(mapRng() < config.starChance ? STAR : EMPTY);
   }
+  const hole = config.blackHole ? placeHole(config, seed, board) : null;
   const firstPlayer = config.randomStart ? Math.floor(rngFor(seed, 'first')() * names.length) : 0;
   const state: GameState = {
     config,
     seed,
     board,
+    hole,
     companies: Array.from({ length: config.companyCount }, () => ({ size: 0, price: config.startPrice })),
     players: names.map((name) => ({
       name,
@@ -113,6 +122,19 @@ export function newGame(config: GameConfig, seed: string, names: string[]): Game
   return state;
 }
 
+/** Seeded starting square for the black hole: away from the edge and stars when possible. */
+function placeHole(config: GameConfig, seed: string, board: number[]): number {
+  const empty = board.map((_, i) => i).filter((i) => board[i] === EMPTY);
+  const open = empty.filter((i) => {
+    const near = neighbors(config, i);
+    return near.length === 4 && near.every((n) => board[n] === EMPTY);
+  });
+  const pool = open.length > 0 ? open : empty;
+  const cell = pool[Math.floor(rngFor(seed, 'hole')() * pool.length)];
+  board[cell] = BLACK_HOLE;
+  return cell;
+}
+
 export function cloneState(state: GameState): GameState {
   return structuredClone(state);
 }
@@ -130,6 +152,19 @@ export function neighbors(config: GameConfig, cell: number): number[] {
 }
 
 export const isActive = (state: GameState, company: number): boolean => state.companies[company].size > 0;
+
+/** True while any of the company's squares borders the black hole. */
+export function nearHole(state: GameState, company: number): boolean {
+  if (state.hole === null) return false;
+  const tile = companyTile(company);
+  return neighbors(state.config, state.hole).some((n) => state.board[n] === tile);
+}
+
+/** Price shares actually trade at: the base price, discounted while the company borders the black hole. */
+export function sharePrice(state: GameState, company: number): number {
+  const base = state.companies[company].price;
+  return nearHole(state, company) ? Math.floor((base * (100 - state.config.holePenaltyPercent)) / 100) : base;
+}
 
 function firstFreeCompany(state: GameState): number {
   return state.companies.findIndex((c) => c.size === 0);
@@ -222,9 +257,10 @@ function merge(state: GameState, cell: number, survivor: number, loser: number, 
   const s = state.companies[survivor];
   const l = state.companies[loser];
   const totalLoserShares = state.players.reduce((sum, p) => sum + p.shares[loser], 0);
+  const loserPrice = sharePrice(state, loser);
   const bonuses = state.players.map((p) =>
     totalLoserShares > 0
-      ? Math.floor((state.config.mergerBonusMultiple * p.shares[loser] * l.price) / totalLoserShares)
+      ? Math.floor((state.config.mergerBonusMultiple * p.shares[loser] * loserPrice) / totalLoserShares)
       : 0,
   );
   const converted = state.players.map((p) => Math.floor((p.shares[loser] + 1) / 2));
@@ -249,7 +285,9 @@ function payDividends(state: GameState, events: GameEvent[]): void {
   const player = state.players[state.currentPlayer];
   let amount = 0;
   state.companies.forEach((co, i) => {
-    if (co.size > 0) amount += Math.floor((player.shares[i] * co.price * state.config.dividendPercent) / 100);
+    if (co.size > 0) {
+      amount += Math.floor((player.shares[i] * sharePrice(state, i) * state.config.dividendPercent) / 100);
+    }
   });
   player.cash += amount;
   events.push({ type: 'dividend', player: state.currentPlayer, amount });
@@ -327,7 +365,38 @@ export function normalizeBuys(state: GameState, buys: readonly number[]): number
 }
 
 export function purchaseCost(state: GameState, buys: readonly number[]): number {
-  return buys.reduce((sum, q, i) => sum + q * (state.companies[i]?.price ?? 0), 0);
+  return buys.reduce((sum, q, i) => sum + (i < state.companies.length ? q * sharePrice(state, i) : 0), 0);
+}
+
+/** Once per round there is a chance the black hole drifts one square, swallowing whatever is there. */
+function driftHole(state: GameState, moveNumber: number, events: GameEvent[]): void {
+  if (state.hole === null) return;
+  const rng = rngFor(state.seed, 'hole', moveNumber);
+  if (rng() >= state.config.holeMoveChance) return;
+  const options = neighbors(state.config, state.hole);
+  const from = state.hole;
+  const to = options[Math.floor(rng() * options.length)];
+  const value = state.board[to];
+  const company = tileCompany(value);
+  state.board[from] = EMPTY;
+  state.board[to] = BLACK_HOLE;
+  state.hole = to;
+  const swallowed = company >= 0 ? 'company' : value === STAR ? 'star' : value === OUTPOST ? 'outpost' : 'nothing';
+  events.push({ type: 'hole', from, to, swallowed, company });
+  if (company < 0) return;
+  const co = state.companies[company];
+  co.size -= 1;
+  co.price = Math.max(state.config.startPrice, co.price - state.config.tileBonus);
+  if (co.size >= state.config.holeMinSize) return;
+  const lost = state.players.map((p) => p.shares[company]);
+  for (const p of state.players) p.shares[company] = 0;
+  const tile = companyTile(company);
+  for (let i = 0; i < state.board.length; i++) {
+    if (state.board[i] === tile) state.board[i] = EMPTY;
+  }
+  co.size = 0;
+  co.price = state.config.startPrice;
+  events.push({ type: 'bankrupt', company, lost });
 }
 
 /** Mutating end-of-turn trading; use `finishTurn` for an immutable update. Sales settle before purchases. */
@@ -347,7 +416,7 @@ export function applyFinish(state: GameState, rawBuys: readonly number[]): void 
   const events = state.pendingEvents;
   buys.forEach((q, i) => {
     if (q < 0) {
-      const proceeds = -q * state.companies[i].price;
+      const proceeds = -q * sharePrice(state, i);
       player.shares[i] += q;
       player.cash += proceeds;
       events.push({ type: 'sell', player: state.currentPlayer, company: i, qty: -q, proceeds });
@@ -355,12 +424,16 @@ export function applyFinish(state: GameState, rawBuys: readonly number[]): void 
   });
   buys.forEach((q, i) => {
     if (q > 0) {
-      const c = q * state.companies[i].price;
+      const c = q * sharePrice(state, i);
       player.shares[i] += q;
       player.cash -= c;
       events.push({ type: 'buy', player: state.currentPlayer, company: i, qty: q, cost: c });
     }
   });
+  const completed = state.moveNumber + 1;
+  if (completed < state.config.totalMoves && completed % state.players.length === 0) {
+    driftHole(state, completed, events);
+  }
   state.history.push({ player: state.currentPlayer, cell: state.pendingCell, buys, events });
   state.pendingCell = null;
   state.pendingEvents = [];
@@ -394,11 +467,11 @@ export function tradeLimits(
   if (!isActive(state, company)) return { min: 0, max: 0 };
   const player = state.players[state.currentPlayer];
   const others = plannedBuys.reduce(
-    (sum, q, i) => (i === company ? sum : sum + q * state.companies[i].price),
+    (sum, q, i) => (i === company ? sum : sum + q * sharePrice(state, i)),
     0,
   );
   const min = state.config.allowSelling ? -player.shares[company] : 0;
-  const max = Math.floor((player.cash - others) / state.companies[company].price);
+  const max = Math.floor((player.cash - others) / sharePrice(state, company));
   return { min, max: Math.max(min, max) };
 }
 
@@ -409,7 +482,7 @@ export function maxAffordable(state: GameState, company: number, plannedBuys: re
 
 export function netWorth(state: GameState, player: number): number {
   const p = state.players[player];
-  return p.cash + state.companies.reduce((sum, co, i) => sum + (co.size > 0 ? p.shares[i] * co.price : 0), 0);
+  return p.cash + state.companies.reduce((sum, co, i) => sum + (co.size > 0 ? p.shares[i] * sharePrice(state, i) : 0), 0);
 }
 
 export interface Standing {

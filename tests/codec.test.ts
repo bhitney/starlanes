@@ -90,6 +90,30 @@ describe('game links', () => {
     expect(() => decodeState(link.replace('c48s', 'c48'))).toThrow(/Selling is not allowed/);
   });
 
+  it('round-trips the black hole as an "h" option, including its drifts', () => {
+    let s = newGame(makeConfig('classic', 48, { allowSelling: true, blackHole: true }), 'holeseed', ['A', 'B']);
+    while (s.phase !== 'over') s = finishTurn(placeTile(s, s.candidates[0] ?? null), []);
+    expect(s.history.some((h) => h.events.some((e) => e.type === 'hole'))).toBe(true);
+    const link = encodeState(s);
+    expect(link).toMatch(/^2\.c48sh\./);
+    const back = decodeState(link);
+    expect(back.config.blackHole).toBe(true);
+    expect(back.hole).toBe(s.hole);
+    expect(back.board).toEqual(s.board);
+    expect(back.players).toEqual(s.players);
+    expect(decodeState('2.c48s.holeseed.A~B.').hole).toBeNull();
+    expect(() => decodeSpec('1.c48h.abc.A~B.')).toThrow(CodecError);
+  });
+
+  it('accepts lengths in steps of 12, and still opens older 64-move links', () => {
+    expect(decodeState('2.c12.abc.A~B.').config.totalMoves).toBe(12);
+    expect(decodeState('2.e96.abc.A~B.').config.totalMoves).toBe(96);
+    const old = '2.e64.abc.A~B.';
+    expect(encodeState(decodeState(old))).toBe(old);
+    expect(() => decodeSpec('2.c64.abc.A~B.')).toThrow(CodecError);
+    expect(() => decodeSpec('2.c13.abc.A~B.')).toThrow(CodecError);
+  });
+
   it('stays short enough to text', () => {
     const link = encodeState(playSome(84));
     expect(link.length).toBeLessThan(800);
