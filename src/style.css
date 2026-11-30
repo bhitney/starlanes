@@ -512,6 +512,10 @@ select:focus,
   font-size: 0.9rem;
 }
 
+.sell-note {
+  color: var(--warn);
+}
+
 .stepper {
   grid-area: step;
   display: flex;

@@ -2,7 +2,6 @@ import { decodeState, encodeState } from '../engine/codec';
 import { cellLabel, COLUMN_LETTERS, COMPANIES, makeConfig, PRESETS, type PresetId } from '../engine/config';
 import {
   finishTurn,
-  maxAffordable,
   netWorth,
   newGame,
   OUTPOST,
@@ -11,6 +10,7 @@ import {
   STAR,
   standings,
   tileCompany,
+  tradeLimits,
   type GameState,
 } from '../engine/game';
 import { randomSeed } from '../engine/rng';
@@ -24,6 +24,7 @@ interface SetupView {
   length: number;
   names: string[];
   randomStart: boolean;
+  allowSelling: boolean;
 }
 
 interface GameView {
@@ -159,10 +160,11 @@ function renderHome(): string {
         <li>Each turn you’re offered up to <b>5 squares</b> on the star map. Pick one.</li>
         <li>Next to a star <span class="glyph star">*</span> or outpost <span class="glyph">+</span>: you <b>found a company</b> and get 5 free shares.
           Alone in empty space: it becomes an outpost.</li>
-        <li>Next to a company: it <b>grows</b>. Each adjacent star adds $500 to its share price, each outpost $100.</li>
+        <li>Next to a company: it <b>grows</b>, adding $100 to its share price, plus $500 for each adjacent star and $100 for each outpost it absorbs.</li>
         <li>Joining two companies triggers a <b>merger</b>: the bigger one takes over. Holders of the absorbed company get a cash bonus, and their shares convert 2-for-1.</li>
         <li>At $3,000 a share, a company <b>splits</b> 2-for-1.</li>
-        <li>After placing, you collect <b>5% dividends</b> on your holdings, then you may buy shares.</li>
+        <li>After placing, you collect <b>5% dividends</b> on your holdings, then you may buy shares.
+          In the original, stock may never be sold; you can turn on selling (at the current price) when you set up a game.</li>
         <li>The richest player (cash + shares) after the last move wins.</li>
       </ul>
       <h4>Playing by text</h4>
@@ -215,6 +217,16 @@ function renderSetup(v: SetupView): string {
         <span><b>Player 1</b> <span class="muted">(top of the list)</span></span>
       </label>
       <p class="muted">Play then continues down the list.</p>
+    </section>
+    <section class="panel"><h3>Stock rules</h3>
+      <label class="option ${v.allowSelling ? '' : 'on'}">
+        <input type="radio" name="selling" value="no" ${v.allowSelling ? '' : 'checked'}>
+        <span><b>Buy only</b> <span class="muted">(the 1977 original)</span></span>
+      </label>
+      <label class="option ${v.allowSelling ? 'on' : ''}">
+        <input type="radio" name="selling" value="yes" ${v.allowSelling ? 'checked' : ''}>
+        <span><b>Allow selling</b> <span class="muted">(at the current share price, as in later versions)</span></span>
+      </label>
     </section>
     <button class="btn primary big" data-action="start">Launch</button>
   </main>`;
@@ -343,27 +355,41 @@ function renderBuy(v: GameView): string {
   const events = describeEvents(s, s.pendingEvents);
   const active = s.companies.map((c, i) => (c.size > 0 ? i : -1)).filter((i) => i >= 0);
   const cost = purchaseCost(s, v.buys);
+  const selling = s.config.allowSelling;
   const rows = active
-    .map(
-      (i) => `<div class="buy-row">
+    .map((i) => {
+      const { min, max } = tradeLimits(s, i, v.buys);
+      const q = v.buys[i];
+      const note = q < 0 ? `<br><span class="sell-note">selling ${-q}</span>` : '';
+      return `<div class="buy-row">
         <span class="buy-co">${coLabel(i)}</span>
-        <span class="buy-price">${money(s.companies[i].price)}<br><span class="muted">own ${p.shares[i]}</span></span>
+        <span class="buy-price">${money(s.companies[i].price)}<br><span class="muted">own ${p.shares[i]}</span>${note}</span>
         <span class="stepper">
-          <button class="btn small" data-action="buy-dec" data-co="${i}" ${v.buys[i] === 0 ? 'disabled' : ''} aria-label="Buy one fewer">−</button>
-          <input type="number" inputmode="numeric" min="0" step="1" value="${v.buys[i]}" data-co="${i}" aria-label="Shares to buy">
-          <button class="btn small" data-action="buy-inc" data-co="${i}" ${
-            maxAffordable(s, i, v.buys) <= v.buys[i] ? 'disabled' : ''
-          } aria-label="Buy one more">+</button>
+          <button class="btn small" data-action="buy-dec" data-co="${i}" ${q <= min ? 'disabled' : ''} aria-label="${
+            selling ? 'One fewer (sell)' : 'Buy one fewer'
+          }">−</button>
+          <input type="number" inputmode="numeric" min="${min}" step="1" value="${q}" data-co="${i}" aria-label="${
+            selling ? 'Shares to buy (negative to sell)' : 'Shares to buy'
+          }">
+          <button class="btn small" data-action="buy-inc" data-co="${i}" ${q >= max ? 'disabled' : ''} aria-label="Buy one more">+</button>
           <button class="btn small" data-action="buy-max" data-co="${i}">Max</button>
+          ${selling ? `<button class="btn small" data-action="sell-all" data-co="${i}" ${p.shares[i] ? '' : 'disabled'}>Sell all</button>` : ''}
         </span>
-      </div>`,
-    )
+      </div>`;
+    })
     .join('');
+  const cashLine =
+    cost > 0
+      ? ` − ${money(cost)} = <b>${money(p.cash - cost)}</b>`
+      : cost < 0
+        ? ` + ${money(-cost)} = <b>${money(p.cash - cost)}</b>`
+        : '';
   return `<section class="panel">
     ${events.length ? `<ul class="events">${events.map((e) => `<li>${e}</li>`).join('')}</ul>` : ''}
-    <h3>Buy shares</h3>
+    <h3>${selling ? 'Buy or sell shares' : 'Buy shares'}</h3>
+    ${selling && rows ? '<p class="muted">Go below zero to sell at the current price. Sales are settled before purchases.</p>' : ''}
     ${rows || '<p class="muted">No companies to invest in yet.</p>'}
-    <p class="cash-line">Cash ${money(p.cash)}${cost ? ` − ${money(cost)} = <b>${money(p.cash - cost)}</b>` : ''}</p>
+    <p class="cash-line">Cash ${money(p.cash)}${cashLine}</p>
     <button class="btn primary big" data-action="end-turn">End turn</button>
   </section>`;
 }
@@ -476,6 +502,7 @@ async function onClick(e: MouseEvent): Promise<void> {
         length: PRESETS.classic.defaultLength,
         names: ['', ''],
         randomStart: true,
+        allowSelling: false,
       };
       render(true);
       return;
@@ -493,7 +520,8 @@ async function onClick(e: MouseEvent): Promise<void> {
     if (action === 'remove-player' && v.names.length > 2) v.names.splice(Number(target.dataset.i), 1);
     if (action === 'start') {
       const names = v.names.map((n, i) => n.trim().slice(0, MAX_NAME) || `Player ${i + 1}`);
-      const state = newGame(makeConfig(v.preset, v.length, v.randomStart), randomSeed(8), names);
+      const config = makeConfig(v.preset, v.length, { randomStart: v.randomStart, allowSelling: v.allowSelling });
+      const state = newGame(config, randomSeed(8), names);
       saveGame(state);
       history.pushState(null, '', '#' + encodeState(state));
       view = gameView(state, 'play');
@@ -524,12 +552,14 @@ async function onClick(e: MouseEvent): Promise<void> {
       break;
     case 'buy-inc':
     case 'buy-dec':
-    case 'buy-max': {
+    case 'buy-max':
+    case 'sell-all': {
       const i = Number(target.dataset.co);
-      const max = maxAffordable(s, i, v.buys);
+      const { min, max } = tradeLimits(s, i, v.buys);
       if (action === 'buy-inc') v.buys[i] = Math.min(max, v.buys[i] + 1);
-      if (action === 'buy-dec') v.buys[i] = Math.max(0, v.buys[i] - 1);
+      if (action === 'buy-dec') v.buys[i] = Math.max(min, v.buys[i] - 1);
       if (action === 'buy-max') v.buys[i] = max;
+      if (action === 'sell-all') v.buys[i] = min;
       break;
     }
     case 'end-turn': {
@@ -561,6 +591,7 @@ async function onClick(e: MouseEvent): Promise<void> {
         length: s.config.totalMoves,
         names: s.players.map((p) => p.name),
         randomStart: s.config.randomStart,
+        allowSelling: s.config.allowSelling,
       };
       render(true);
       return;
@@ -582,15 +613,17 @@ function onChange(e: Event): void {
       v.length = Number(el.value);
     } else if (el.name === 'starter') {
       v.randomStart = el.value === 'random';
+    } else if (el.name === 'selling') {
+      v.allowSelling = el.value === 'yes';
     } else {
       return;
     }
     render();
   } else if (v.name === 'game' && el.dataset.co !== undefined) {
     const i = Number(el.dataset.co);
-    const wanted = Math.floor(Number(el.value)) || 0;
-    v.buys[i] = 0;
-    v.buys[i] = Math.max(0, Math.min(wanted, maxAffordable(v.state, i, v.buys)));
+    const wanted = Math.trunc(Number(el.value)) || 0;
+    const { min, max } = tradeLimits(v.state, i, v.buys);
+    v.buys[i] = Math.max(min, Math.min(wanted, max));
     render();
   }
 }

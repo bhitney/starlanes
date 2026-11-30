@@ -43,12 +43,13 @@ export type GameEvent =
     }
   | { type: 'split'; company: number; price: number }
   | { type: 'dividend'; player: number; amount: number }
-  | { type: 'buy'; player: number; company: number; qty: number; cost: number };
+  | { type: 'buy'; player: number; company: number; qty: number; cost: number }
+  | { type: 'sell'; player: number; company: number; qty: number; proceeds: number };
 
 export interface TurnInput {
   /** Chosen square, or null when no legal square was available. */
   cell: number | null;
-  /** Shares bought per company index (length = companyCount). */
+  /** Shares traded per company index (length = companyCount); negative = sold, when selling is allowed. */
   buys: number[];
 }
 
@@ -274,6 +275,7 @@ export function applyPlace(state: GameState, cell: number | null): void {
         const c = outcome.company;
         state.board[cell] = companyTile(c);
         state.companies[c].size += 1;
+        state.companies[c].price += state.config.tileBonus;
         const { stars, outposts } = absorb(state, cell, c);
         events.push({ type: 'extend', cell, company: c, stars, outposts });
         checkSplit(state, c, events);
@@ -328,19 +330,29 @@ export function purchaseCost(state: GameState, buys: readonly number[]): number 
   return buys.reduce((sum, q, i) => sum + q * (state.companies[i]?.price ?? 0), 0);
 }
 
-/** Mutating end-of-turn purchase; use `finishTurn` for an immutable update. */
+/** Mutating end-of-turn trading; use `finishTurn` for an immutable update. Sales settle before purchases. */
 export function applyFinish(state: GameState, rawBuys: readonly number[]): void {
   if (state.phase !== 'buy') throw new RuleError('Not in buying phase');
   if (rawBuys.length > state.config.companyCount) throw new RuleError('Too many companies in purchase');
   const buys = normalizeBuys(state, rawBuys);
-  buys.forEach((q, i) => {
-    if (!Number.isInteger(q) || q < 0) throw new RuleError('Share counts must be whole numbers');
-    if (q > 0 && !isActive(state, i)) throw new RuleError('Cannot buy shares in an inactive company');
-  });
   const player = state.players[state.currentPlayer];
+  buys.forEach((q, i) => {
+    if (!Number.isInteger(q)) throw new RuleError('Share counts must be whole numbers');
+    if (q > 0 && !isActive(state, i)) throw new RuleError('Cannot buy shares in an inactive company');
+    if (q < 0 && !state.config.allowSelling) throw new RuleError('Selling is not allowed in this game');
+    if (q < 0 && -q > player.shares[i]) throw new RuleError('Cannot sell more shares than you own');
+  });
   const cost = purchaseCost(state, buys);
   if (cost > player.cash) throw new RuleError('Not enough cash');
   const events = state.pendingEvents;
+  buys.forEach((q, i) => {
+    if (q < 0) {
+      const proceeds = -q * state.companies[i].price;
+      player.shares[i] += q;
+      player.cash += proceeds;
+      events.push({ type: 'sell', player: state.currentPlayer, company: i, qty: -q, proceeds });
+    }
+  });
   buys.forEach((q, i) => {
     if (q > 0) {
       const c = q * state.companies[i].price;
@@ -369,15 +381,30 @@ export function finishTurn(state: GameState, buys: readonly number[]): GameState
   return next;
 }
 
-/** Most shares of `company` the current player can afford alongside the other planned buys. */
-export function maxAffordable(state: GameState, company: number, plannedBuys: readonly number[]): number {
-  if (!isActive(state, company)) return 0;
+/**
+ * Allowed trade range for `company` alongside the other planned trades:
+ * `min` is the most that can be sold (as a negative number), `max` the most that can be bought.
+ * `max` is negative when the other planned purchases rely on selling this company.
+ */
+export function tradeLimits(
+  state: GameState,
+  company: number,
+  plannedBuys: readonly number[],
+): { min: number; max: number } {
+  if (!isActive(state, company)) return { min: 0, max: 0 };
+  const player = state.players[state.currentPlayer];
   const others = plannedBuys.reduce(
     (sum, q, i) => (i === company ? sum : sum + q * state.companies[i].price),
     0,
   );
-  const cash = state.players[state.currentPlayer].cash - others;
-  return Math.max(0, Math.floor(cash / state.companies[company].price));
+  const min = state.config.allowSelling ? -player.shares[company] : 0;
+  const max = Math.floor((player.cash - others) / state.companies[company].price);
+  return { min, max: Math.max(min, max) };
+}
+
+/** Most shares of `company` the current player can afford alongside the other planned trades. */
+export function maxAffordable(state: GameState, company: number, plannedBuys: readonly number[]): number {
+  return Math.max(0, tradeLimits(state, company, plannedBuys).max);
 }
 
 export function netWorth(state: GameState, player: number): number {

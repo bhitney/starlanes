@@ -14,6 +14,7 @@ import {
   replay,
   RuleError,
   STAR,
+  tradeLimits,
 } from '../src/engine/game';
 import { blankGame, offer, sq } from './helpers';
 
@@ -92,15 +93,24 @@ describe('placement', () => {
     expect(s.players[0].cash).toBe(6000 + 175);
   });
 
-  it('extends a company, adding star bonuses', () => {
+  it('extends a company, adding $100 for the square plus star bonuses', () => {
     const s = blankGame();
     s.companies[1] = { size: 1, price: 300 };
     s.board[sq(s, '2B')] = companyTile(1);
     s.board[sq(s, '2D')] = STAR;
     offer(s, sq(s, '2C'));
     applyPlace(s, sq(s, '2C'));
-    expect(s.companies[1]).toEqual({ size: 2, price: 800 });
+    expect(s.companies[1]).toEqual({ size: 2, price: 300 + 100 + 500 });
     expect(s.board[sq(s, '2C')]).toBe(companyTile(1));
+  });
+
+  it('adds nothing for the square itself under legacy (version 1) pricing', () => {
+    const s = blankGame('classic', 2, { legacyPricing: true });
+    s.companies[1] = { size: 1, price: 300 };
+    s.board[sq(s, '2B')] = companyTile(1);
+    offer(s, sq(s, '2C'));
+    applyPlace(s, sq(s, '2C'));
+    expect(s.companies[1]).toEqual({ size: 2, price: 300 });
   });
 
   it('merges: larger company survives, pays bonuses, converts shares 2:1 rounding up', () => {
@@ -146,9 +156,9 @@ describe('placement', () => {
     s.players[1].shares[0] = 7;
     offer(s, sq(s, '2C'));
     applyPlace(s, sq(s, '2C'));
-    expect(s.companies[0].price).toBe(1550);
+    expect(s.companies[0].price).toBe(1600);
     expect(s.players[1].shares[0]).toBe(14);
-    expect(s.pendingEvents).toContainEqual({ type: 'split', company: 0, price: 1550 });
+    expect(s.pendingEvents).toContainEqual({ type: 'split', company: 0, price: 1600 });
   });
 });
 
@@ -174,7 +184,29 @@ describe('buying', () => {
     expect(() => finishTurn(s, [11])).toThrow(RuleError);
     expect(() => finishTurn(s, [0, 1])).toThrow(RuleError);
     expect(() => finishTurn(s, [1.5])).toThrow(RuleError);
-    expect(() => finishTurn(s, [-1])).toThrow(RuleError);
+    expect(() => finishTurn(s, [-1])).toThrow(/Selling is not allowed/);
+  });
+
+  it('sells at the current price when the game allows it, settling sales before purchases', () => {
+    const s = blankGame('classic', 2, { allowSelling: true });
+    s.board[sq(s, '4E')] = STAR;
+    s.board[sq(s, '7B')] = STAR;
+    s.board[sq(s, '7C')] = companyTile(1);
+    s.companies[1] = { size: 1, price: 1000 };
+    s.players[0].shares[1] = 4;
+    offer(s, sq(s, '4F'));
+    applyPlace(s, sq(s, '4F')); // Altair at $600; Ann has $6,000 + $150 + $200 dividends.
+    expect(tradeLimits(s, 1, [])).toEqual({ min: -4, max: 6 });
+    // Selling 4 Betelgeuse ($4,000) pays for 16 Altair ($9,600) alongside the $6,350 cash.
+    expect(tradeLimits(s, 0, [0, -4])).toEqual({ min: -5, max: 17 });
+    // With 17 Altair planned, Betelgeuse must be sold to fund it.
+    expect(tradeLimits(s, 1, [17])).toEqual({ min: -4, max: -4 });
+    const next = finishTurn(s, [16, -4]);
+    expect(next.players[0].shares).toEqual([21, 0, 0, 0, 0]);
+    expect(next.players[0].cash).toBe(6350 + 4000 - 9600);
+    expect(next.history[0].events).toContainEqual({ type: 'sell', player: 0, company: 1, qty: 4, proceeds: 4000 });
+    expect(() => finishTurn(s, [0, -5])).toThrow(/more shares than you own/);
+    expect(() => finishTurn(s, [18, -4])).toThrow(/Not enough cash/);
   });
 
   it('ends after the configured number of moves', () => {

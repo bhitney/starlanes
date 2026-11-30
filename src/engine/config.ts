@@ -22,6 +22,17 @@ export interface GameConfig {
   mergerBonusMultiple: number;
   /** true: a seeded random player goes first; false: the first listed player does. */
   randomStart: boolean;
+  /** Share price added each time a company grows by a tile (the 1977 original adds $100). */
+  tileBonus: number;
+  /** House rule: players may sell shares at the current price. */
+  allowSelling: boolean;
+}
+
+export interface ConfigOptions {
+  randomStart?: boolean;
+  allowSelling?: boolean;
+  /** Links from before the per-tile price fix replay without it. */
+  legacyPricing?: boolean;
 }
 
 export interface CompanyInfo {
@@ -83,7 +94,8 @@ export const PRESETS: Record<PresetId, PresetInfo> = {
   },
 };
 
-export function makeConfig(preset: PresetId, totalMoves?: number, randomStart = true): GameConfig {
+export function makeConfig(preset: PresetId, totalMoves?: number, options: ConfigOptions = {}): GameConfig {
+  const { randomStart = true, allowSelling = false, legacyPricing = false } = options;
   const p = PRESETS[preset];
   if (!p) throw new Error(`Unknown preset: ${preset}`);
   const moves = totalMoves ?? p.defaultLength;
@@ -107,6 +119,8 @@ export function makeConfig(preset: PresetId, totalMoves?: number, randomStart = 
     dividendPercent: 5,
     mergerBonusMultiple: 10,
     randomStart,
+    tileBonus: legacyPricing ? 0 : 100,
+    allowSelling,
   };
 }
 

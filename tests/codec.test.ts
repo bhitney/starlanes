@@ -19,7 +19,7 @@ describe('game links', () => {
   it('round-trips a game, including awkward player names', () => {
     const s = playSome(20);
     const link = encodeState(s);
-    expect(link).toMatch(/^1\.e84\.k3x9q2ab\./);
+    expect(link).toMatch(/^2\.e84\.k3x9q2ab\./);
     expect(link).not.toMatch(/[^A-Za-z0-9.~%-]/);
     const back = decodeState('#' + link);
     expect(back.players.map((p) => p.name)).toEqual(['Ann', 'Bob.~-é', 'Zoë']);
@@ -30,7 +30,7 @@ describe('game links', () => {
 
   it('encodes a new game with an empty move list', () => {
     const s = newGame(makeConfig('classic'), 'abc', ['A', 'B']);
-    expect(encodeState(s)).toBe('1.c48.abc.A~B.');
+    expect(encodeState(s)).toBe('2.c48.abc.A~B.');
     expect(decodeState(encodeState(s)).moveNumber).toBe(0);
   });
 
@@ -38,15 +38,56 @@ describe('game links', () => {
     const names = ['A', 'B', 'C', 'D'];
     const seed = ['s1', 's2', 's3', 's4', 's5'].find((x) => newGame(makeConfig('classic'), x, names).firstPlayer !== 0)!;
     expect(seed).toBeDefined();
-    const s = newGame(makeConfig('classic', 48, false), seed, names);
+    const s = newGame(makeConfig('classic', 48, { randomStart: false }), seed, names);
     expect(s.firstPlayer).toBe(0);
     expect(s.currentPlayer).toBe(0);
-    expect(encodeState(s)).toBe(`1.c48o.${seed}.A~B~C~D.`);
+    expect(encodeState(s)).toBe(`2.c48o.${seed}.A~B~C~D.`);
     const back = decodeState(encodeState(s));
     expect(back.config.randomStart).toBe(false);
     expect(back.firstPlayer).toBe(0);
     // Links without the suffix (including older ones) keep the random first player.
     expect(decodeState(`1.c48.${seed}.A~B~C~D.`).firstPlayer).not.toBe(0);
+  });
+
+  it('replays version 1 links with the old pricing and keeps writing version 1 for them', () => {
+    const link = encodeState(playSome(84));
+    const v1 = '1' + link.slice(1);
+    const legacy = decodeState(v1);
+    expect(legacy.config.tileBonus).toBe(0);
+    expect(legacy.config.allowSelling).toBe(false);
+    expect(encodeState(legacy)).toBe(v1);
+    const current = decodeState(link);
+    expect(current.config.tileBonus).toBe(100);
+    expect(current.companies.map((c) => c.price)).not.toEqual(legacy.companies.map((c) => c.price));
+    expect(() => decodeSpec('1.c48s.abc.A~B.')).toThrow(CodecError);
+  });
+
+  it('round-trips selling, as an "s" option and k–t sell codes', () => {
+    let s = newGame(makeConfig('classic', 48, { allowSelling: true }), 'sellseed', ['A', 'B']);
+    let sold = false;
+    for (let t = 0; t < 40 && !sold; t++) {
+      s = placeTile(s, s.candidates[0] ?? null);
+      const p = s.players[s.currentPlayer];
+      const held = p.shares.findIndex((q, i) => q > 0 && s.companies[i].size > 0);
+      const buys: number[] = [];
+      if (held >= 0 && t > 10) {
+        buys[held] = -1;
+        sold = true;
+      } else {
+        const co = s.companies.findIndex((c) => c.size > 0);
+        if (co >= 0 && p.cash >= s.companies[co].price) buys[co] = 1;
+      }
+      s = finishTurn(s, buys);
+    }
+    expect(sold).toBe(true);
+    const link = encodeState(s);
+    expect(link).toMatch(/^2\.c48s\./);
+    expect(link).toMatch(/-[0-9a-z]{2}[k-t]1(-|$)/);
+    const back = decodeState(link);
+    expect(back.config.allowSelling).toBe(true);
+    expect(back.players).toEqual(s.players);
+    // The same moves are invalid in a game without selling.
+    expect(() => decodeState(link.replace('c48s', 'c48'))).toThrow(/Selling is not allowed/);
   });
 
   it('stays short enough to text', () => {
@@ -56,7 +97,7 @@ describe('game links', () => {
 
   it('rejects malformed links', () => {
     expect(() => decodeSpec('hello')).toThrow(CodecError);
-    expect(() => decodeSpec('2.c48.abc.A~B.')).toThrow(CodecError);
+    expect(() => decodeSpec('3.c48.abc.A~B.')).toThrow(CodecError);
     expect(() => decodeSpec('1.x48.abc.A~B.')).toThrow(CodecError);
     expect(() => decodeSpec('1.c50.abc.A~B.')).toThrow(CodecError);
     expect(() => decodeSpec('1.c48.abc.A~B.4f!')).toThrow(CodecError);

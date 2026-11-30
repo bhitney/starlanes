@@ -1,9 +1,9 @@
-import { makeConfig, type PresetId } from '../src/engine/config';
+import { makeConfig, type ConfigOptions, type PresetId } from '../src/engine/config';
 import { EMPTY, newGame, type GameState } from '../src/engine/game';
 
 /** Classic game with an empty board, so tests can lay out squares explicitly. */
-export function blankGame(preset: PresetId = 'classic', players = 2): GameState {
-  const state = newGame(makeConfig(preset), 'test', ['Ann', 'Bob', 'Cy', 'Di'].slice(0, players));
+export function blankGame(preset: PresetId = 'classic', players = 2, options: ConfigOptions = {}): GameState {
+  const state = newGame(makeConfig(preset, undefined, options), 'test', ['Ann', 'Bob', 'Cy', 'Di'].slice(0, players));
   state.board.fill(EMPTY);
   state.currentPlayer = 0;
   return state;

@@ -4,16 +4,20 @@ import { replay, type GameState, type TurnInput } from './game';
 /**
  * Game links keep the whole game in the URL fragment:
  *
- *   #1.c48.k3x9q2ab.Ann~Bob.4f-0ca3-1zb2c10
- *    |  |     |        |       └ turns: 2-char base36 square ("zz" = no square), then buys like "a3" (company A × 3)
+ *   #2.c48.k3x9q2ab.Ann~Bob.4f-0ca3-1zb2c10m4
+ *    |  |     |        |       └ turns: 2-char base36 square ("zz" = no square), then trades:
+ *    |  |     |        |         buys like "a3" (company A × 3), sells like "m4" (k–t = sell A–J; company C × 4)
  *    |  |     |        └ player names, "~" separated, percent-encoded
  *    |  |     └ seed
- *    |  └ preset code + game length, then "o" if players go in listed order (no suffix = random first player)
- *    └ format version
+ *    |  └ preset code + game length, then "o" if players go in listed order (no suffix = random first player),
+ *    |    then "s" if selling is allowed
+ *    └ format version. Version 1 links predate the $100-per-tile price rule and replay without it.
  */
-export const FORMAT_VERSION = '1';
+export const FORMAT_VERSION = '2';
+const LEGACY_VERSION = '1';
 const SKIP = 'zz';
 const COMPANY_CODES = 'abcdefghij';
+const SELL_CODES = 'klmnopqrst';
 const MAX_NAME_LENGTH = 24;
 
 export class CodecError extends Error {}
@@ -35,31 +39,40 @@ function encodeName(name: string): string {
 function encodeTurn(t: TurnInput): string {
   let out = t.cell === null ? SKIP : t.cell.toString(36).padStart(2, '0');
   t.buys.forEach((q, i) => {
+    if (q < 0) out += SELL_CODES[i] + -q;
+  });
+  t.buys.forEach((q, i) => {
     if (q > 0) out += COMPANY_CODES[i] + q;
   });
   return out;
 }
 
 function decodeTurn(token: string, companyCount: number): TurnInput {
-  const m = /^([0-9a-z]{2})((?:[a-j]\d+)*)$/.exec(token);
+  const m = /^([0-9a-z]{2})((?:[a-t]\d+)*)$/.exec(token);
   if (!m) throw new CodecError(`Bad turn "${token}"`);
   const cell = m[1] === SKIP ? null : parseInt(m[1], 36);
   const buys = new Array(companyCount).fill(0);
-  for (const b of m[2].matchAll(/([a-j])(\d+)/g)) {
-    const idx = COMPANY_CODES.indexOf(b[1]);
+  for (const b of m[2].matchAll(/([a-t])(\d+)/g)) {
+    const sell = SELL_CODES.includes(b[1]);
+    const idx = sell ? SELL_CODES.indexOf(b[1]) : COMPANY_CODES.indexOf(b[1]);
     if (idx >= companyCount) throw new CodecError(`Unknown company "${b[1]}"`);
     const qty = Number(b[2]);
     if (!Number.isSafeInteger(qty)) throw new CodecError('Share count too large');
-    buys[idx] += qty;
+    buys[idx] += sell ? -qty : qty;
   }
   return { cell, buys };
 }
 
 export function encodeSpec(spec: GameSpec): string {
   const preset = PRESETS[spec.config.preset];
+  const legacy = spec.config.tileBonus === 0;
+  if (legacy && spec.config.allowSelling) throw new CodecError('Legacy games cannot allow selling');
   return [
-    FORMAT_VERSION,
-    preset.code + spec.config.totalMoves + (spec.config.randomStart ? '' : 'o'),
+    legacy ? LEGACY_VERSION : FORMAT_VERSION,
+    preset.code +
+      spec.config.totalMoves +
+      (spec.config.randomStart ? '' : 'o') +
+      (spec.config.allowSelling ? 's' : ''),
     spec.seed,
     spec.names.map(encodeName).join('~'),
     spec.turns.map(encodeTurn).join('-'),
@@ -71,13 +84,18 @@ export function decodeSpec(fragment: string): GameSpec {
   const parts = text.split('.');
   if (parts.length !== 5) throw new CodecError('Not a Star Lanes game link');
   const [version, configCode, seed, namesPart, turnsPart] = parts;
-  if (version !== FORMAT_VERSION) throw new CodecError(`Unsupported link version ${version}`);
-  const cm = /^([a-z])(\d+)(o?)$/.exec(configCode);
+  const legacy = version === LEGACY_VERSION;
+  if (version !== FORMAT_VERSION && !legacy) throw new CodecError(`Unsupported link version ${version}`);
+  const cm = (legacy ? /^([a-z])(\d+)(o?)()$/ : /^([a-z])(\d+)(o?)(s?)$/).exec(configCode);
   const preset = cm && (Object.keys(PRESETS) as PresetId[]).find((id) => PRESETS[id].code === cm[1]);
   if (!cm || !preset) throw new CodecError('Unknown game type');
   let config: GameConfig;
   try {
-    config = makeConfig(preset, Number(cm[2]), cm[3] !== 'o');
+    config = makeConfig(preset, Number(cm[2]), {
+      randomStart: cm[3] !== 'o',
+      allowSelling: cm[4] === 's',
+      legacyPricing: legacy,
+    });
   } catch (e) {
     throw new CodecError((e as Error).message);
   }

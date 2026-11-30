@@ -40,6 +40,8 @@ export function describeEvent(state: GameState, e: GameEvent): string | null {
       return e.amount > 0 ? `earned ${money(e.amount)} in dividends` : null;
     case 'buy':
       return `bought ${e.qty} ${badge(e.company)} for ${money(e.cost)}`;
+    case 'sell':
+      return `sold ${e.qty} ${badge(e.company)} for ${money(e.proceeds)}`;
   }
 }
 
