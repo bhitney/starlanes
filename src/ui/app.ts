@@ -175,7 +175,7 @@ function renderHome(): string {
       <ul>
         <li>One black hole <span class="glyph hole">@</span> sits on the map. Its square can’t be played.</li>
         <li>While a company borders it, that company’s shares trade at <b>half price</b> (dividends and net worth too). The penalty lifts when the hole moves away.</li>
-        <li>At the end of each round there’s a <b>10% chance</b> it drifts one square up, down, left or right, swallowing whatever is there.</li>
+        <li>At the end of each round there’s a <b>20% chance</b> it drifts one square up, down, left or right, swallowing whatever is there.</li>
         <li>A swallowed company square costs that company a square and $100 a share. A company left with fewer than 2 squares <b>goes bankrupt</b>: its shares become worthless and it leaves the map.</li>
       </ul>
       <h4>Playing by text</h4>

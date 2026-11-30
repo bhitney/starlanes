@@ -137,7 +137,7 @@ export function makeConfig(preset: PresetId, totalMoves?: number, options: Confi
     tileBonus: legacyPricing ? 0 : 100,
     allowSelling,
     blackHole,
-    holeMoveChance: 0.1,
+    holeMoveChance: 0.2,
     holePenaltyPercent: 50,
     holeMinSize: 2,
   };
