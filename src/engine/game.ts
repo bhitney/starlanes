@@ -16,10 +16,15 @@ export interface Company {
   price: number;
 }
 
+/** Computer player strength; human players have no level. */
+export type CpuLevel = 'easy' | 'normal';
+
 export interface Player {
   name: string;
   cash: number;
   shares: number[];
+  /** Set when this seat is played by the computer. */
+  cpu?: CpuLevel;
 }
 
 export type Outcome =
@@ -87,7 +92,12 @@ export interface GameState {
 
 export class RuleError extends Error {}
 
-export function newGame(config: GameConfig, seed: string, names: string[]): GameState {
+export function newGame(
+  config: GameConfig,
+  seed: string,
+  names: string[],
+  cpu: readonly (CpuLevel | null | undefined)[] = [],
+): GameState {
   if (names.length < config.minPlayers || names.length > config.maxPlayers) {
     throw new RuleError(`Need ${config.minPlayers}-${config.maxPlayers} players`);
   }
@@ -104,10 +114,11 @@ export function newGame(config: GameConfig, seed: string, names: string[]): Game
     board,
     hole,
     companies: Array.from({ length: config.companyCount }, () => ({ size: 0, price: config.startPrice })),
-    players: names.map((name) => ({
+    players: names.map((name, i) => ({
       name,
       cash: config.startingCash,
       shares: new Array(config.companyCount).fill(0),
+      ...(cpu[i] ? { cpu: cpu[i] } : {}),
     })),
     firstPlayer,
     currentPlayer: firstPlayer,
@@ -498,8 +509,14 @@ export function standings(state: GameState): Standing[] {
 }
 
 /** Rebuild a game from its move log, validating every move. */
-export function replay(config: GameConfig, seed: string, names: string[], turns: readonly TurnInput[]): GameState {
-  const state = newGame(config, seed, names);
+export function replay(
+  config: GameConfig,
+  seed: string,
+  names: string[],
+  turns: readonly TurnInput[],
+  cpu: readonly (CpuLevel | null | undefined)[] = [],
+): GameState {
+  const state = newGame(config, seed, names, cpu);
   turns.forEach((t, i) => {
     try {
       applyPlace(state, t.cell);

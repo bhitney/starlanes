@@ -105,6 +105,26 @@ describe('game links', () => {
     expect(() => decodeSpec('1.c48h.abc.A~B.')).toThrow(CodecError);
   });
 
+  it('marks computer players with a name prefix, and leaves human names alone', () => {
+    const s = newGame(makeConfig('classic'), 'abc', ['Ann', 'Vega', '*Bob!', 'Rigel'], [null, 'normal', null, 'easy']);
+    const link = encodeState(s);
+    expect(link).toBe('2.c48.abc.Ann~*Vega~%2ABob%21~!Rigel.');
+    const back = decodeState(link);
+    expect(back.players.map((p) => p.name)).toEqual(['Ann', 'Vega', '*Bob!', 'Rigel']);
+    expect(back.players.map((p) => p.cpu ?? null)).toEqual([null, 'normal', null, 'easy']);
+    expect(decodeSpec('2.c48.abc.A~B.').cpu).toBeUndefined();
+    // Version 1 links predate computer players, so a leading marker is just part of the name.
+    const v1 = decodeState('1.c48.abc.*A~B.');
+    expect(v1.players[0]).toMatchObject({ name: '*A' });
+    expect(v1.players[0].cpu).toBeUndefined();
+    expect(() => encodeState(v1)).not.toThrow();
+    const live =
+      '1.e48o.v8mbhtf1.Dad~Leah~Sav.2e-1b-1ga2-3wa5-1ia4b4-1qa1b1-1ya2-0nc1-2ya1b1c1-2fd8-4re1-22d2-1aa4-2ig1-39c1d2-1ta2-3tf1-1nd1-1la3-1xi1-27f1g1-2zd32-41j1';
+    const game = decodeState(live);
+    expect(game.players.every((p) => !p.cpu)).toBe(true);
+    expect(encodeState(game)).toBe(live);
+  });
+
   it('accepts lengths in steps of 12, and still opens older 64-move links', () => {
     expect(decodeState('2.c12.abc.A~B.').config.totalMoves).toBe(12);
     expect(decodeState('2.e96.abc.A~B.').config.totalMoves).toBe(96);

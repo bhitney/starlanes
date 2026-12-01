@@ -14,8 +14,10 @@ import {
   standings,
   tileCompany,
   tradeLimits,
+  type CpuLevel,
   type GameState,
 } from '../engine/game';
+import { playCpuTurn } from '../engine/ai';
 import { randomSeed } from '../engine/rng';
 import { badge, coLabel, describeEvents, describeOutcome, describeTurn, esc, money } from './format';
 import { canShareNative, copyText, gameUrl, mailHref, shareNative, smsHref } from './share';
@@ -26,6 +28,8 @@ interface SetupView {
   preset: PresetId;
   length: number;
   names: string[];
+  /** Computer level per seat; null for a human. */
+  cpu: (CpuLevel | null)[];
   randomStart: boolean;
   allowSelling: boolean;
   blackHole: boolean;
@@ -37,8 +41,11 @@ interface GameView {
   state: GameState;
   selected: number | null;
   buys: number[];
-  /** 'handoff' = turn just finished on this device; show the send/pass options. */
-  mode: 'play' | 'handoff';
+  /**
+   * 'handoff' = turn just finished on this device; show the send/pass options.
+   * 'cpu' = computer players are taking their turns.
+   */
+  mode: 'play' | 'handoff' | 'cpu';
   recapOpen: boolean;
   newer: SavedGame | null;
 }
@@ -46,9 +53,13 @@ interface GameView {
 type View = { name: 'home' } | SetupView | GameView | { name: 'error'; detail: string };
 
 const MAX_NAME = 16;
+const CPU_NAMES = ['Vega', 'Rigel', 'Sirius', 'Polaris'];
+/** Pause before each computer move so people can follow along. */
+const CPU_DELAY = 1000;
 let view: View = { name: 'home' };
 let toast: string | null = null;
 let toastTimer = 0;
+let cpuTimer = 0;
 let root: HTMLElement;
 
 export function start(el: HTMLElement): void {
@@ -60,6 +71,7 @@ export function start(el: HTMLElement): void {
 }
 
 function route(): void {
+  clearTimeout(cpuTimer);
   const hash = location.hash.slice(1);
   if (!hash) {
     view = { name: 'home' };
@@ -69,7 +81,9 @@ function route(): void {
       const stored = getSaved(state.seed);
       const newer = stored && stored.moveNumber > state.moveNumber ? stored : null;
       if (!newer) saveGame(state);
-      view = gameView(state, 'play', newer);
+      const v = gameView(state, 'play', newer);
+      view = v;
+      if (!newer) runCpu(v, null);
     } catch (e) {
       view = { name: 'error', detail: (e as Error).message };
     }
@@ -89,7 +103,33 @@ function gameView(state: GameState, mode: GameView['mode'], newer: SavedGame | n
   };
 }
 
+/**
+ * Plays any computer turns that are due, one per CPU_DELAY, saving and updating the link
+ * after each. `by` is the seat that just ended a turn on this device (null when a game
+ * was just opened or started). The caller renders.
+ */
+function runCpu(v: GameView, by: number | null): void {
+  clearTimeout(cpuTimer);
+  const s = v.state;
+  if (s.phase === 'place' && s.players[s.currentPlayer].cpu) {
+    v.mode = 'cpu';
+    cpuTimer = window.setTimeout(() => {
+      if (view !== v || v.state !== s) return;
+      v.state = playCpuTurn(s);
+      saveGame(v.state);
+      history.replaceState(null, '', '#' + encodeState(v.state));
+      runCpu(v, by);
+      render();
+    }, CPU_DELAY);
+    return;
+  }
+  // Pass the device on only when a different person plays next.
+  const humans = s.players.filter((p) => !p.cpu).length;
+  v.mode = s.phase !== 'over' && by !== null && humans > 1 && s.currentPlayer !== by ? 'handoff' : 'play';
+}
+
 function goHome(): void {
+  clearTimeout(cpuTimer);
   history.pushState(null, '', location.pathname + location.search);
   view = { name: 'home' };
   render(true);
@@ -178,6 +218,9 @@ function renderHome(): string {
         <li>At the end of each round there’s a <b>20% chance</b> it drifts one square up, down, left or right, swallowing whatever is there.</li>
         <li>A swallowed company square costs that company a square and $100 a share. A company left with fewer than 2 squares <b>goes bankrupt</b>: its shares become worthless and it leaves the map.</li>
       </ul>
+      <h4>Computer players</h4>
+      <p>Any seat can be a computer 🤖 — play solo against one to three, or add one to a texted game.
+      Computers move automatically on whichever device has the game open. <b>Easy</b> plays loosely; <b>Normal</b> plays to win.</p>
       <h4>Playing by text</h4>
       <p>The whole game lives in the link. When you finish your turn, text the link to the next player.
       They play and text it on. Use the newest link each time — older links still work, but they rewind the game.</p>
@@ -212,7 +255,14 @@ function renderSetup(v: SetupView): string {
   const players = v.names
     .map(
       (n, i) => `<div class="player-row">
-        <input type="text" data-name="${i}" maxlength="${MAX_NAME}" placeholder="Player ${i + 1}" value="${esc(n)}" autocomplete="off">
+        <input type="text" data-name="${i}" maxlength="${MAX_NAME}" placeholder="${
+          v.cpu[i] ? cpuName(v, i) : `Player ${i + 1}`
+        }" value="${esc(n)}" autocomplete="off">
+        <select data-cpu="${i}" aria-label="Player ${i + 1} is">
+          <option value="" ${v.cpu[i] ? '' : 'selected'}>Human</option>
+          <option value="easy" ${v.cpu[i] === 'easy' ? 'selected' : ''}>🤖 Easy</option>
+          <option value="normal" ${v.cpu[i] === 'normal' ? 'selected' : ''}>🤖 Normal</option>
+        </select>
         ${v.names.length > 2 ? `<button class="link danger" data-action="remove-player" data-i="${i}" aria-label="Remove player">✕</button>` : ''}
       </div>`,
     )
@@ -224,6 +274,7 @@ function renderSetup(v: SetupView): string {
     <section class="panel"><h3>Galaxy</h3>${presets}${lengths}</section>
     <section class="panel"><h3>Players</h3>${players}
       ${v.names.length < 4 ? '<button class="btn" data-action="add-player">+ Add player</button>' : ''}
+      <p class="muted">Computer players (🤖) take their turns automatically on whichever device has the game open.</p>
       <h3>Who goes first</h3>
       <label class="option ${v.randomStart ? 'on' : ''}">
         <input type="radio" name="starter" value="random" ${v.randomStart ? 'checked' : ''}>
@@ -259,6 +310,14 @@ function renderSetup(v: SetupView): string {
   </main>`;
 }
 
+/** Default name for a computer seat: the first star name no other seat is using. */
+function cpuName(v: SetupView, i: number): string {
+  const taken = new Set(
+    v.names.map((n, j) => (j === i ? '' : n.trim() || (v.cpu[j] && j < i ? cpuName(v, j) : ''))).filter(Boolean),
+  );
+  return CPU_NAMES.find((n) => !taken.has(n)) ?? `Computer ${i + 1}`;
+}
+
 function renderError(detail: string): string {
   return `
   ${topBar()}
@@ -280,11 +339,13 @@ function renderGame(v: GameView): string {
     s.phase === 'over' ? 'Final' : `Move ${s.moveNumber + 1}/${s.config.totalMoves}`;
   let status: string;
   if (s.phase === 'over') status = 'Game over';
+  else if (v.mode === 'cpu') status = `<span class="thinking">🤖 ${esc(cur.name)} is thinking…</span>`;
   else if (v.mode === 'handoff') status = `Up next: ${esc(cur.name)}`;
   else status = `${esc(cur.name)}’s turn`;
 
   const above = s.phase === 'over' ? renderOver(v) : v.mode === 'handoff' ? renderHandoff(v) : '';
-  const below = s.phase === 'over' || v.mode === 'handoff' ? '' : s.phase === 'place' ? renderPlace(v) : renderBuy(v);
+  const below =
+    s.phase === 'over' || v.mode !== 'play' ? '' : s.phase === 'place' ? renderPlace(v) : renderBuy(v);
   const newer = v.newer
     ? `<div class="banner">
         This device has a later version of this game (move ${v.newer.moveNumber + 1} vs ${s.moveNumber + 1}).
@@ -297,7 +358,7 @@ function renderGame(v: GameView): string {
   <main class="screen game">
     ${newer}
     <h2 class="status">${status}</h2>
-    ${s.phase === 'place' && v.mode === 'play' ? renderRecap(v) : ''}
+    ${s.phase === 'place' && (v.mode === 'play' || s.players.some((p) => p.cpu)) ? renderRecap(v) : ''}
     ${above}
     ${renderBoard(v)}
     ${below}
@@ -490,7 +551,10 @@ function priceTag(s: GameState, company: number): string {
 function renderMarket(s: GameState): string {
   const active = s.companies.map((c, i) => (c.size > 0 ? i : -1)).filter((i) => i >= 0);
   const head = s.players
-    .map((p, i) => `<th class="${i === s.currentPlayer && s.phase !== 'over' ? 'me' : ''}">${esc(p.name)}</th>`)
+    .map(
+      (p, i) =>
+        `<th class="${i === s.currentPlayer && s.phase !== 'over' ? 'me' : ''}">${p.cpu ? '<span title="Computer player">🤖</span> ' : ''}${esc(p.name)}</th>`,
+    )
     .join('');
   const rows = active
     .map(
@@ -540,6 +604,7 @@ async function onClick(e: MouseEvent): Promise<void> {
         preset: 'classic',
         length: PRESETS.classic.defaultLength,
         names: ['', ''],
+        cpu: [null, null],
         randomStart: true,
         allowSelling: false,
         blackHole: false,
@@ -556,19 +621,33 @@ async function onClick(e: MouseEvent): Promise<void> {
 
   if (v.name === 'setup') {
     syncSetupNames(v);
-    if (action === 'add-player' && v.names.length < 4) v.names.push('');
-    if (action === 'remove-player' && v.names.length > 2) v.names.splice(Number(target.dataset.i), 1);
+    if (action === 'add-player' && v.names.length < 4) {
+      v.names.push('');
+      v.cpu.push(null);
+    }
+    if (action === 'remove-player' && v.names.length > 2) {
+      v.names.splice(Number(target.dataset.i), 1);
+      v.cpu.splice(Number(target.dataset.i), 1);
+    }
     if (action === 'start') {
-      const names = v.names.map((n, i) => n.trim().slice(0, MAX_NAME) || `Player ${i + 1}`);
+      if (v.cpu.every((c) => c)) {
+        showToast('At least one player must be human');
+        return;
+      }
+      const names = v.names.map(
+        (n, i) => n.trim().slice(0, MAX_NAME) || (v.cpu[i] ? cpuName(v, i) : `Player ${i + 1}`),
+      );
       const config = makeConfig(v.preset, v.length, {
         randomStart: v.randomStart,
         allowSelling: v.allowSelling,
         blackHole: v.blackHole,
       });
-      const state = newGame(config, randomSeed(8), names);
+      const state = newGame(config, randomSeed(8), names, v.cpu);
       saveGame(state);
       history.pushState(null, '', '#' + encodeState(state));
-      view = gameView(state, 'play');
+      const g = gameView(state, 'play');
+      view = g;
+      runCpu(g, null);
       render(true);
       return;
     }
@@ -585,6 +664,7 @@ async function onClick(e: MouseEvent): Promise<void> {
       break;
     case 'dismiss-newer':
       v.newer = null;
+      runCpu(v, null);
       break;
     case 'select':
       v.selected = Number(target.dataset.cell);
@@ -610,7 +690,9 @@ async function onClick(e: MouseEvent): Promise<void> {
       const next = finishTurn(s, v.buys);
       saveGame(next);
       history.replaceState(null, '', '#' + encodeState(next));
-      view = gameView(next, 'handoff');
+      const g = gameView(next, 'handoff');
+      view = g;
+      runCpu(g, s.currentPlayer);
       render(true);
       return;
     }
@@ -635,6 +717,7 @@ async function onClick(e: MouseEvent): Promise<void> {
         preset: s.config.preset,
         length: preset.lengths.includes(s.config.totalMoves) ? s.config.totalMoves : preset.defaultLength,
         names: s.players.map((p) => p.name),
+        cpu: s.players.map((p) => p.cpu ?? null),
         randomStart: s.config.randomStart,
         allowSelling: s.config.allowSelling,
         blackHole: s.config.blackHole,
@@ -664,6 +747,8 @@ function onChange(e: Event): void {
       v.allowSelling = el.value === 'yes';
     } else if (el.name === 'hazard') {
       v.blackHole = el.value === 'hole';
+    } else if (el.dataset.cpu !== undefined) {
+      v.cpu[Number(el.dataset.cpu)] = (el.value || null) as CpuLevel | null;
     } else {
       return;
     }
