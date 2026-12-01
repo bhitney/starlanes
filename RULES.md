@@ -1,0 +1,39 @@
+# Star Lanes — quick rules
+
+Everyone starts with $6,000. The richest player (cash + shares) after the last move wins.
+
+## Your turn
+
+1. **Place a tile** on one of up to 5 offered squares.
+2. **Collect dividends:** 5% of the value of all your shares.
+3. **Buy shares** (and sell, if the game allows it) at the current price.
+
+## What your tile does
+
+- **Next to a star `*` or outpost `+`:** you found a new company (A, B, C…) and get 5 free shares.
+  It starts at $100 a share, plus $500 for each star beside it and $100 for each outpost it absorbs.
+- **Alone in empty space:** it becomes an outpost.
+- **Next to one company:** the company grows: +$100 a share, plus $500 per adjacent star and $100 per outpost absorbed.
+- **Between two or more companies:** a merger. The biggest company survives and adds the absorbed company's share price to its own.
+  Holders of the absorbed company split a cash bonus of 10× its share price, in proportion to their holdings,
+  and their shares convert **2-for-1** into the survivor.
+- **Splits:** when a share reaches $3,000, the price halves and everyone's shares double.
+
+If every company slot is taken, squares that would found a new company aren't offered.
+
+## Basic strategy
+
+- **Keep your money working.** Cash earns nothing; shares pay 5% every turn and rise as companies grow.
+- **Grow what you own.** Extend companies where you hold the most shares, especially toward stars (+$500).
+  Don't grow a rival's company for them.
+- **Play the merger.** Buy cheap shares in a small company sitting next to a big one, then join them:
+  your shares convert into the expensive company and you collect the bonus.
+- **Watch the 5 choices.** Sometimes the best move is the square that helps you least, so it doesn't help anyone else.
+
+## Options
+
+- **Selling:** off in the 1977 original; when on, shares sell at the current price.
+- **Black hole `@`:** companies bordering it trade at half price. Each round it has a 20% chance of drifting one square,
+  swallowing what's there (−1 square and −$100 a share). A company left with fewer than 2 squares goes bankrupt,
+  and its shares become worthless. Push rivals' companies toward it.
+- **Computer players 🤖:** any seat can be Easy or Normal. They move automatically on whichever device has the game open.

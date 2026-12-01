@@ -200,16 +200,24 @@ function renderHome(): string {
     ${list}
     <details class="panel rules">
       <summary>How to play</summary>
+      <p>Everyone starts with $6,000. The richest player (cash + shares) after the last move wins.
+      Each turn: <b>place a tile</b> on one of up to 5 offered squares, <b>collect 5% dividends</b> on your shares, then <b>buy shares</b>.</p>
       <ul>
-        <li>Each turn you’re offered up to <b>5 squares</b> on the star map. Pick one.</li>
         <li>Next to a star <span class="glyph star">*</span> or outpost <span class="glyph">+</span>: you <b>found a company</b> and get 5 free shares.
-          Alone in empty space: it becomes an outpost.</li>
-        <li>Next to a company: it <b>grows</b>, adding $100 to its share price, plus $500 for each adjacent star and $100 for each outpost it absorbs.</li>
-        <li>Joining two companies triggers a <b>merger</b>: the bigger one takes over. Holders of the absorbed company get a cash bonus, and their shares convert 2-for-1.</li>
-        <li>At $3,000 a share, a company <b>splits</b> 2-for-1.</li>
-        <li>After placing, you collect <b>5% dividends</b> on your holdings, then you may buy shares.
-          In the original, stock may never be sold; you can turn on selling (at the current price) when you set up a game.</li>
-        <li>The richest player (cash + shares) after the last move wins.</li>
+          It starts at $100 a share, plus $500 per adjacent star and $100 per outpost absorbed.</li>
+        <li>Alone in empty space: it becomes an <b>outpost</b>.</li>
+        <li>Next to a company: it <b>grows</b>, adding $100 a share, plus $500 per adjacent star and $100 per outpost absorbed.</li>
+        <li>Between companies: a <b>merger</b>. The biggest survives and adds the absorbed company’s price to its own.
+          Holders of the absorbed company share a cash bonus of 10× its price, and their shares convert <b>2-for-1</b>.</li>
+        <li>At $3,000 a share, a company <b>splits</b>: the price halves and everyone’s shares double.</li>
+        <li>Selling is off in the 1977 original; you can turn it on (at the current price) when you set up a game.</li>
+      </ul>
+      <h4>Basic strategy</h4>
+      <ul>
+        <li><b>Keep your money working.</b> Cash earns nothing; shares pay 5% every turn and rise as companies grow.</li>
+        <li><b>Grow what you own</b>, especially toward stars (+$500). Don’t grow a rival’s company for them.</li>
+        <li><b>Play the merger.</b> Buy cheap shares in a small company next to a big one, then join them: your shares convert into the expensive company and you collect the bonus.</li>
+        <li><b>Watch the 5 choices.</b> Sometimes the best square is the one that helps everyone else least.</li>
       </ul>
       <h4>Optional: black hole</h4>
       <ul>
@@ -217,6 +225,7 @@ function renderHome(): string {
         <li>While a company borders it, that company’s shares trade at <b>half price</b> (dividends and net worth too). The penalty lifts when the hole moves away.</li>
         <li>At the end of each round there’s a <b>20% chance</b> it drifts one square up, down, left or right, swallowing whatever is there.</li>
         <li>A swallowed company square costs that company a square and $100 a share. A company left with fewer than 2 squares <b>goes bankrupt</b>: its shares become worthless and it leaves the map.</li>
+                <li>Tip: grow your rivals’ companies toward it, and keep yours away.</li>
       </ul>
       <h4>Computer players</h4>
       <p>Any seat can be a computer 🤖 — play solo against one to three, or add one to a texted game.
