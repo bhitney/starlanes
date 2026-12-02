@@ -55,7 +55,7 @@ A link doesn't store the board. It stores the setup, a random seed and every mov
  │ │      │        │                 └ moves: square chosen, then shares bought/sold
  │ │      │        └ players ($ or ! = computer)
  │ │      └ seed
- │ └ galaxy, length and options
+ │ └ galaxy, length and options (o = player 1 starts, s = selling, h = black hole, x = shorting)
  └ link format version
 ```
 

@@ -46,6 +46,8 @@ export type GameEvent =
       loser: number;
       bonuses: number[];
       converted: number[];
+      /** Cash each player paid to close a short in the absorbed company (0 if none); absent in older games' events. */
+      covered?: number[];
     }
   | { type: 'split'; company: number; price: number }
   | { type: 'dividend'; player: number; amount: number }
@@ -267,14 +269,16 @@ function checkSplit(state: GameState, company: number, events: GameEvent[]): voi
 function merge(state: GameState, cell: number, survivor: number, loser: number, events: GameEvent[]): void {
   const s = state.companies[survivor];
   const l = state.companies[loser];
-  const totalLoserShares = state.players.reduce((sum, p) => sum + p.shares[loser], 0);
+  // Only long holders share the bonus and convert; shorts are closed below at the converted value.
+  const totalLoserShares = state.players.reduce((sum, p) => sum + Math.max(0, p.shares[loser]), 0);
   const loserPrice = sharePrice(state, loser);
   const bonuses = state.players.map((p) =>
-    totalLoserShares > 0
+    p.shares[loser] > 0
       ? Math.floor((state.config.mergerBonusMultiple * p.shares[loser] * loserPrice) / totalLoserShares)
       : 0,
   );
-  const converted = state.players.map((p) => Math.floor((p.shares[loser] + 1) / 2));
+  const converted = state.players.map((p) => (p.shares[loser] > 0 ? Math.floor((p.shares[loser] + 1) / 2) : 0));
+  const owed = state.players.map((p) => (p.shares[loser] < 0 ? Math.floor((1 - p.shares[loser]) / 2) : 0));
   state.players.forEach((p, i) => {
     p.cash += bonuses[i];
     p.shares[survivor] += converted[i];
@@ -288,7 +292,10 @@ function merge(state: GameState, cell: number, survivor: number, loser: number, 
   }
   l.size = 0;
   l.price = state.config.startPrice;
-  events.push({ type: 'merge', cell, survivor, loser, bonuses, converted });
+  const coverPrice = sharePrice(state, survivor);
+  const covered = owed.map((n) => n * coverPrice);
+  state.players.forEach((p, i) => (p.cash -= covered[i]));
+  events.push({ type: 'merge', cell, survivor, loser, bonuses, converted, covered });
   checkSplit(state, survivor, events);
 }
 
@@ -297,7 +304,8 @@ function payDividends(state: GameState, events: GameEvent[]): void {
   let amount = 0;
   state.companies.forEach((co, i) => {
     if (co.size > 0) {
-      amount += Math.floor((player.shares[i] * sharePrice(state, i) * state.config.dividendPercent) / 100);
+      // Truncating keeps a short's payment the mirror image of a long's dividend.
+      amount += Math.trunc((player.shares[i] * sharePrice(state, i) * state.config.dividendPercent) / 100);
     }
   });
   player.cash += amount;
@@ -420,10 +428,18 @@ export function applyFinish(state: GameState, rawBuys: readonly number[]): void 
     if (!Number.isInteger(q)) throw new RuleError('Share counts must be whole numbers');
     if (q > 0 && !isActive(state, i)) throw new RuleError('Cannot buy shares in an inactive company');
     if (q < 0 && !state.config.allowSelling) throw new RuleError('Selling is not allowed in this game');
-    if (q < 0 && -q > player.shares[i]) throw new RuleError('Cannot sell more shares than you own');
+    if (q < 0 && !isActive(state, i)) throw new RuleError('Cannot sell shares in an inactive company');
+    if (q < 0 && -q > player.shares[i] && !state.config.allowShorting) {
+      throw new RuleError('Cannot sell more shares than you own');
+    }
   });
+  const adding = buys.some((q, i) => player.shares[i] + q < Math.min(player.shares[i], 0));
+  if (adding && shortValue(state, player.shares.map((n, i) => n + buys[i])) > netWorth(state, state.currentPlayer)) {
+    throw new RuleError('Short positions cannot be worth more than your net worth');
+  }
+  // Purchases (including buying back a short) must be paid for; a player in debt can still sell.
   const cost = purchaseCost(state, buys);
-  if (cost > player.cash) throw new RuleError('Not enough cash');
+  if (buys.some((q) => q > 0) && cost > player.cash) throw new RuleError('Not enough cash');
   const events = state.pendingEvents;
   buys.forEach((q, i) => {
     if (q < 0) {
@@ -477,13 +493,31 @@ export function tradeLimits(
 ): { min: number; max: number } {
   if (!isActive(state, company)) return { min: 0, max: 0 };
   const player = state.players[state.currentPlayer];
+  const price = sharePrice(state, company);
   const others = plannedBuys.reduce(
     (sum, q, i) => (i === company ? sum : sum + q * sharePrice(state, i)),
     0,
   );
-  const min = state.config.allowSelling ? -player.shares[company] : 0;
-  const max = Math.floor((player.cash - others) / sharePrice(state, company));
+  const shares = player.shares[company];
+  let min = state.config.allowSelling ? -shares : 0;
+  if (state.config.allowShorting) {
+    // Total short value may not exceed net worth; an existing short over the cap can be kept but not grown.
+    const after = player.shares.map((n, i) => (i === company ? 0 : n + (plannedBuys[i] ?? 0)));
+    const room = netWorth(state, state.currentPlayer) - shortValue(state, after);
+    min = Math.min(0, -Math.floor(Math.max(0, room) / price) - shares);
+  }
+  let max = Math.floor((player.cash - others) / price);
+  // In debt with nothing else to pay for: no purchase is possible, but no sale is required either.
+  if (max < 0 && !plannedBuys.some((q, i) => i !== company && q > 0)) max = 0;
   return { min, max: Math.max(min, max) };
+}
+
+/** Value of the short (negative) positions in `shares` at current trading prices. */
+export function shortValue(state: GameState, shares: readonly number[]): number {
+  return state.companies.reduce(
+    (sum, co, i) => (co.size > 0 && shares[i] < 0 ? sum - shares[i] * sharePrice(state, i) : sum),
+    0,
+  );
 }
 
 /** Most shares of `company` the current player can afford alongside the other planned trades. */
@@ -539,7 +573,7 @@ export function gameHistory(state: GameState): GameHistory {
     h.worth.forEach((points, i) => points.push(netWorth(s, i)));
     for (const c of companies) {
       const price = s.companies[c].size > 0 ? sharePrice(s, c) : null;
-      const held = s.players.reduce((sum, p) => sum + p.shares[c], 0);
+      const held = s.players.reduce((sum, p) => sum + Math.max(0, p.shares[c]), 0);
       h.price[c].push(price);
       h.cap[c].push(price === null ? null : price * held);
     }

@@ -26,6 +26,11 @@ export interface GameConfig {
   tileBonus: number;
   /** House rule: players may sell shares at the current price. */
   allowSelling: boolean;
+  /**
+   * Variant (needs selling and the black hole): players may sell shares they don't own, going negative.
+   * Total short value is capped at net worth whenever a short is opened or added to.
+   */
+  allowShorting: boolean;
   /** Variant: one black hole drifts around the map, swallowing whatever it moves onto. */
   blackHole: boolean;
   /** Chance, at the end of each round, that the black hole drifts one square. */
@@ -40,6 +45,7 @@ export interface ConfigOptions {
   randomStart?: boolean;
   allowSelling?: boolean;
   blackHole?: boolean;
+  allowShorting?: boolean;
   /** Links from before the per-tile price fix replay without it. */
   legacyPricing?: boolean;
 }
@@ -125,9 +131,18 @@ export const PRESETS: Record<PresetId, PresetInfo> = {
 };
 
 export function makeConfig(preset: PresetId, totalMoves?: number, options: ConfigOptions = {}): GameConfig {
-  const { randomStart = true, allowSelling = false, blackHole = false, legacyPricing = false } = options;
+  const {
+    randomStart = true,
+    allowSelling = false,
+    blackHole = false,
+    allowShorting = false,
+    legacyPricing = false,
+  } = options;
   const p = PRESETS[preset];
   if (!p) throw new Error(`Unknown preset: ${preset}`);
+  if (allowShorting && !(allowSelling && blackHole)) {
+    throw new Error('Short selling needs both selling and the black hole');
+  }
   const moves = totalMoves ?? p.defaultLength;
   if (!p.lengths.includes(moves) && !p.legacyLengths.includes(moves)) {
     throw new Error(`Invalid game length ${moves} for ${p.label}`);
@@ -153,6 +168,7 @@ export function makeConfig(preset: PresetId, totalMoves?: number, options: Confi
     randomStart,
     tileBonus: legacyPricing ? 0 : 100,
     allowSelling,
+    allowShorting,
     blackHole,
     holeMoveChance: p.holeMoveChance,
     holePenaltyPercent: 50,

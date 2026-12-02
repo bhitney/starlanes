@@ -6,9 +6,13 @@ import {
   EMPTY,
   nearHole,
   neighbors,
+  netWorth,
   OUTPOST,
   sharePrice,
+  shortValue,
   STAR,
+  tileCompany,
+  tradeLimits,
   type CpuLevel,
   type GameState,
   type TurnInput,
@@ -29,6 +33,12 @@ import { rngFor } from './rng';
 const PICK_CHANCE = 0.5;
 /** Companies run out of room as the map fills, so damp the raw growth estimate. */
 const GROWTH_DAMPING = 0.6;
+/** Short a company whose outlook is this far behind the best one... */
+const SHORT_BELOW = 0.5;
+/** ...and buy it back once it has caught up this far. */
+const COVER_ABOVE = 0.75;
+/** Share of net worth the computer is willing to have out on short. */
+const SHORT_BUDGET = 0.5;
 
 interface Context {
   futureTurns: number;
@@ -98,9 +108,19 @@ function evaluate(state: GameState, player: number, ctx: Context): number {
   const p = state.players[player];
   let worth = p.cash * (1 + 0.5 * (ctx.bestRatio - 1));
   state.companies.forEach((co, i) => {
-    if (co.size > 0 && p.shares[i] > 0) worth += p.shares[i] * outlook(state, i, ctx);
+    if (co.size > 0 && p.shares[i] !== 0) worth += p.shares[i] * outlook(state, i, ctx);
   });
   return worth;
+}
+
+/** Whether an empty square touches both `company` and another company, so a merger could hit it. */
+function mergerRisk(state: GameState, company: number): boolean {
+  const tile = companyTile(company);
+  return state.board.some((v, cell) => {
+    if (v !== EMPTY) return false;
+    const touching = neighbors(state.config, cell).map((n) => state.board[n]);
+    return touching.includes(tile) && touching.some((t) => t !== tile && tileCompany(t) >= 0);
+  });
 }
 
 /** How much better off `me` is than the opposition, by estimate. */
@@ -146,7 +166,7 @@ export function chooseTrades(state: GameState, level: CpuLevel = 'normal'): numb
   if (level === 'easy') {
     const pick = active[Math.floor(rng() * active.length)];
     const budget = player.cash * (0.3 + 0.5 * rng());
-    trades[pick] = Math.floor(budget / sharePrice(state, pick));
+    trades[pick] = Math.max(0, Math.floor(budget / sharePrice(state, pick)));
     return trades;
   }
 
@@ -161,13 +181,52 @@ export function chooseTrades(state: GameState, level: CpuLevel = 'normal'): numb
       }
     }
   }
+  if (state.config.allowShorting && ctx.futureTurns > 0) cash = tradeShorts(state, trades, cash, ratio);
   for (const i of ranked) {
-    if (trades[i] < 0) continue;
-    const qty = Math.floor(cash / sharePrice(state, i));
-    trades[i] = qty;
+    if (trades[i] < 0 || player.shares[i] + trades[i] < 0) continue;
+    const qty = Math.max(0, Math.floor(cash / sharePrice(state, i)));
+    trades[i] += qty;
     cash -= qty * sharePrice(state, i);
   }
   return trades;
+}
+
+/**
+ * Short selling: buy back shorts that have caught up with the best company or could be
+ * swept into a merger, and short the laggards (away from any merger) to raise cash for the leaders.
+ * Updates `trades` and returns the cash left to spend.
+ */
+function tradeShorts(
+  state: GameState,
+  trades: number[],
+  cash: number,
+  ratio: (i: number) => number,
+): number {
+  const player = state.players[state.currentPlayer];
+  const active = state.companies.map((c, i) => (c.size > 0 ? i : -1)).filter((i) => i >= 0);
+  const top = Math.max(...active.map(ratio));
+  for (const i of active) {
+    if (player.shares[i] >= 0 || (ratio(i) < top * COVER_ABOVE && !mergerRisk(state, i))) continue;
+    const price = sharePrice(state, i);
+    const qty = Math.max(0, Math.min(-player.shares[i], Math.floor(cash / price)));
+    trades[i] += qty;
+    cash -= qty * price;
+  }
+  const after = () => player.shares.map((n, j) => n + trades[j]);
+  let room = SHORT_BUDGET * netWorth(state, state.currentPlayer) - shortValue(state, after());
+  const laggards = active
+    .filter((i) => player.shares[i] + trades[i] <= 0 && trades[i] <= 0)
+    .filter((i) => ratio(i) < top * SHORT_BELOW && !mergerRisk(state, i))
+    .sort((a, b) => ratio(a) - ratio(b));
+  for (const i of laggards) {
+    const price = sharePrice(state, i);
+    const qty = Math.min(Math.floor(room / price), trades[i] - tradeLimits(state, i, trades).min);
+    if (qty <= 0) continue;
+    trades[i] -= qty;
+    cash += qty * price;
+    room -= qty * price;
+  }
+  return cash;
 }
 
 /** The computer's whole turn from the placement phase. */

@@ -34,6 +34,8 @@ interface SetupView {
   randomStart: boolean;
   allowSelling: boolean;
   blackHole: boolean;
+  /** Only takes effect with both selling and the black hole on. */
+  allowShorting: boolean;
 }
 
 interface GameView {
@@ -231,7 +233,16 @@ function renderHome(): string {
         <li>While a company borders it, that company’s shares trade at <b>half price</b> (dividends and net worth too). The penalty lifts when the hole moves away.</li>
         <li>At the end of each round there’s a <b>20% chance</b> (30% in a Huge galaxy) it drifts one square up, down, left or right, swallowing whatever is there.</li>
         <li>A swallowed company square costs that company a square and $100 a share. A company left with fewer than 2 squares <b>goes bankrupt</b>: its shares become worthless and it leaves the map.</li>
-                <li>Tip: grow your rivals’ companies toward it, and keep yours away.</li>
+        <li>Tip: grow your rivals’ companies toward it, and keep yours away.</li>
+      </ul>
+      <h4>Optional: short selling</h4>
+      <ul>
+        <li>Needs both selling and the black hole. Sell shares you don’t own: you get the cash now and your holding goes <b>negative</b>. Buy them back (cover) later, hopefully cheaper.</li>
+        <li>Your shorts together can’t be worth more than your net worth when you open or add to one.</li>
+        <li>While short, you <b>pay</b> the 5% dividend instead of collecting it, and a split doubles your short.</li>
+        <li>If the company is merged away, your short is closed at the converted value: half the shares (rounded up) at the survivor’s price. No bonus.</li>
+        <li>If it goes bankrupt, your short is closed for free.</li>
+        <li>Cash can go negative. While it is, you can sell or short but not buy.</li>
       </ul>
       <h4>Computer players</h4>
       <p>Any seat can be a computer 🤖 — play solo against one to three, or add one to a texted game.
@@ -321,8 +332,26 @@ function renderSetup(v: SetupView): string {
         <span><b>Black hole</b> <span class="muted">(drifts now and then, swallowing squares; bordering companies trade at half price and can go bankrupt)</span></span>
       </label>
     </section>
+    <section class="panel"><h3>Short selling</h3>
+      <label class="option ${shortingOn(v) ? 'on' : ''}">
+        <input type="checkbox" name="shorting" ${shortingOn(v) ? 'checked' : ''} ${canShort(v) ? '' : 'disabled'}>
+        <span><b>Allow shorting</b> <span class="muted">${
+          canShort(v)
+            ? '(sell shares you don’t own and buy them back later; profits when a company falls into the black hole)'
+            : '(needs Allow selling and Black hole)'
+        }</span></span>
+      </label>
+    </section>
     <button class="btn primary big" data-action="start">Launch</button>
   </main>`;
+}
+
+function canShort(v: SetupView): boolean {
+  return v.allowSelling && v.blackHole;
+}
+
+function shortingOn(v: SetupView): boolean {
+  return canShort(v) && v.allowShorting;
 }
 
 /** Default name for a computer seat: the first star name no other seat is using. */
@@ -462,14 +491,19 @@ function renderBuy(v: GameView): string {
   const active = s.companies.map((c, i) => (c.size > 0 ? i : -1)).filter((i) => i >= 0);
   const cost = purchaseCost(s, v.buys);
   const selling = s.config.allowSelling;
+  const shorting = s.config.allowShorting;
   const rows = active
     .map((i) => {
       const { min, max } = tradeLimits(s, i, v.buys);
       const q = v.buys[i];
-      const note = q < 0 ? `<br><span class="sell-note">selling ${-q}</span>` : '';
+      const held = p.shares[i];
+      const note = tradeNote(held, q);
+      const short = held < 0;
       return `<div class="buy-row">
         <span class="buy-co">${coLabel(i)}</span>
-        <span class="buy-price">${priceTag(s, i)}<br><span class="muted">own ${p.shares[i]}</span>${note}</span>
+        <span class="buy-price">${priceTag(s, i)}<br><span class="${short ? 'short' : 'muted'}">${
+          short ? `short ${-held}` : `own ${held}`
+        }</span>${note ? `<br><span class="sell-note">${note}</span>` : ''}</span>
         <span class="stepper">
           <button class="btn small" data-action="buy-dec" data-co="${i}" ${q <= min ? 'disabled' : ''} aria-label="${
             selling ? 'One fewer (sell)' : 'Buy one fewer'
@@ -479,7 +513,13 @@ function renderBuy(v: GameView): string {
           }">
           <button class="btn small" data-action="buy-inc" data-co="${i}" ${q >= max ? 'disabled' : ''} aria-label="Buy one more">+</button>
           <button class="btn small" data-action="buy-max" data-co="${i}">Max</button>
-          ${selling ? `<button class="btn small" data-action="sell-all" data-co="${i}" ${p.shares[i] ? '' : 'disabled'}>Sell all</button>` : ''}
+          ${
+            short
+              ? `<button class="btn small" data-action="cover" data-co="${i}" ${max > 0 ? '' : 'disabled'}>Cover</button>`
+              : selling
+                ? `<button class="btn small" data-action="sell-all" data-co="${i}" ${held > 0 ? '' : 'disabled'}>Sell all</button>`
+                : ''
+          }
         </span>
       </div>`;
     })
@@ -493,11 +533,31 @@ function renderBuy(v: GameView): string {
   return `<section class="panel">
     ${events.length ? `<ul class="events">${events.map((e) => `<li>${e}</li>`).join('')}</ul>` : ''}
     <h3>${selling ? 'Buy or sell shares' : 'Buy shares'}</h3>
-    ${selling && rows ? '<p class="muted">Go below zero to sell at the current price. Sales are settled before purchases.</p>' : ''}
+    ${
+      selling && rows
+        ? `<p class="muted">Go below zero to sell at the current price${
+            shorting ? ', or past what you own to short' : ''
+          }. Sales are settled before purchases.</p>`
+        : ''
+    }
     ${rows || '<p class="muted">No companies to invest in yet.</p>'}
     <p class="cash-line">Cash ${money(p.cash)}${cashLine}</p>
     <button class="btn primary big" data-action="end-turn">End turn</button>
   </section>`;
+}
+
+/** Describes a planned trade of `q` shares by someone holding `held`. */
+function tradeNote(held: number, q: number): string {
+  if (q < 0) {
+    const sold = Math.min(-q, Math.max(0, held));
+    const shorted = -q - sold;
+    return [sold ? `selling ${sold}` : '', shorted ? `shorting ${shorted}` : ''].filter(Boolean).join(', ');
+  }
+  if (q > 0 && held < 0) {
+    const covered = Math.min(q, -held);
+    return `covering ${covered}${q > covered ? `, buying ${q - covered}` : ''}`;
+  }
+  return '';
 }
 
 function shareInfo(s: GameState): { subject: string; text: string; url: string } {
@@ -673,7 +733,7 @@ function renderMarket(s: GameState): string {
   const rows = active
     .map(
       (i) => `<tr><th>${coLabel(i)}</th><td>${priceTag(s, i)}</td>${s.players
-        .map((p) => `<td>${p.shares[i] || '·'}</td>`)
+        .map((p) => (p.shares[i] < 0 ? `<td class="short">${p.shares[i]}</td>` : `<td>${p.shares[i] || '·'}</td>`))
         .join('')}</tr>`,
     )
     .join('');
@@ -719,6 +779,7 @@ async function onClick(e: MouseEvent): Promise<void> {
         randomStart: true,
         allowSelling: false,
         blackHole: false,
+        allowShorting: false,
       };
       render(true);
       return;
@@ -752,6 +813,7 @@ async function onClick(e: MouseEvent): Promise<void> {
         randomStart: v.randomStart,
         allowSelling: v.allowSelling,
         blackHole: v.blackHole,
+        allowShorting: shortingOn(v),
       });
       const state = newGame(config, randomSeed(8), names, v.cpu);
       saveGame(state);
@@ -791,13 +853,16 @@ async function onClick(e: MouseEvent): Promise<void> {
     case 'buy-inc':
     case 'buy-dec':
     case 'buy-max':
-    case 'sell-all': {
+    case 'sell-all':
+    case 'cover': {
       const i = Number(target.dataset.co);
       const { min, max } = tradeLimits(s, i, v.buys);
+      const held = s.players[s.currentPlayer].shares[i];
       if (action === 'buy-inc') v.buys[i] = Math.min(max, v.buys[i] + 1);
       if (action === 'buy-dec') v.buys[i] = Math.max(min, v.buys[i] - 1);
       if (action === 'buy-max') v.buys[i] = max;
-      if (action === 'sell-all') v.buys[i] = min;
+      if (action === 'sell-all') v.buys[i] = Math.max(min, -held);
+      if (action === 'cover') v.buys[i] = Math.min(max, -held);
       break;
     }
     case 'end-turn': {
@@ -835,6 +900,7 @@ async function onClick(e: MouseEvent): Promise<void> {
         randomStart: s.config.randomStart,
         allowSelling: s.config.allowSelling,
         blackHole: s.config.blackHole,
+        allowShorting: s.config.allowShorting,
       };
       render(true);
       return;
@@ -861,6 +927,8 @@ function onChange(e: Event): void {
       v.allowSelling = el.value === 'yes';
     } else if (el.name === 'hazard') {
       v.blackHole = el.value === 'hole';
+    } else if (el.name === 'shorting') {
+      v.allowShorting = (el as HTMLInputElement).checked;
     } else if (el.dataset.cpu !== undefined) {
       v.cpu[Number(el.dataset.cpu)] = (el.value || null) as CpuLevel | null;
     } else {

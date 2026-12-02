@@ -36,4 +36,9 @@ If every company slot is taken, squares that would found a new company aren't of
 - **Black hole `@`:** companies bordering it trade at half price. Each round it has a 20% chance (30% in a Huge galaxy) of drifting one square,
   swallowing what's there (−1 square and −$100 a share). A company left with fewer than 2 squares goes bankrupt,
   and its shares become worthless. Push rivals' companies toward it.
+- **Short selling** (needs Selling and the black hole): sell shares you don't own for cash now; your holding goes negative
+  until you buy them back. Your shorts can't be worth more than your net worth when you open or add to one. While short,
+  you pay the 5% dividend and a split doubles your short. A merger closes it at the converted value (half the shares,
+  rounded up, at the survivor's price, with no bonus); a bankruptcy closes it for free. Cash can go negative: you can
+  still sell or short, but not buy.
 - **Computer players 🤖:** any seat can be Easy or Normal. They move automatically on whichever device has the game open.

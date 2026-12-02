@@ -62,6 +62,20 @@ describe('computer player', () => {
     }
   });
 
+  it('only makes legal moves with short selling on, and opens shorts', () => {
+    let shorts = 0;
+    for (const preset of ['classic', 'expanded'] as PresetId[]) {
+      for (const level of ['easy', 'normal'] as CpuLevel[]) {
+        const config = makeConfig(preset, 48, { allowSelling: true, blackHole: true, allowShorting: true });
+        let s = newGame(config, `short-${preset}-${level}`, ['X', 'Y', 'Z'], [level, level, level]);
+        while (s.phase !== 'over') {
+          s = playCpuTurn(s); // throws on any illegal move
+          shorts += s.players.filter((p) => p.shares.some((n) => n < 0)).length;
+        }
+      }
+    }
+    expect(shorts).toBeGreaterThan(0);
+  });
   it('is deterministic for the same game and move', () => {
     const s = newGame(makeConfig('classic', 24), 'same', ['Me', 'Vega'], [null, 'easy']);
     expect(cpuTurn(s, 'easy')).toEqual(cpuTurn(s, 'easy'));

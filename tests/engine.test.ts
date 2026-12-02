@@ -305,6 +305,16 @@ describe('black hole variant', () => {
     expect(s.hole).toBe(sq(s, '1A'));
   });
 
+  it('closes shorts in a bankrupt company for free', () => {
+    const s = setup(0, ['1B', '2A'], '1A');
+    s.config.allowSelling = s.config.allowShorting = true;
+    s.players[0].shares[0] = -4;
+    s.players[1].shares[0] = 3;
+    endRound(s);
+    expect(s.history[0].events).toContainEqual({ type: 'bankrupt', company: 0, lost: [-4, 3] });
+    expect(s.players.map((p) => p.shares[0])).toEqual([0, 0]);
+    expect(s.players[0].cash).toBe(6000);
+  });
   it('replays the same drifts from the seed', () => {
     const play = () => {
       let s = newGame(makeConfig('classic', 48, { blackHole: true }), 'drift', ['A', 'B', 'C']);
@@ -314,5 +324,108 @@ describe('black hole variant', () => {
     const a = play();
     expect(a.history.flatMap((h) => h.events).filter((e) => e.type === 'hole').length).toBeGreaterThan(0);
     expect(replay(a.config, a.seed, a.players.map((p) => p.name), a.history.map((h) => ({ cell: h.cell, buys: h.buys })))).toEqual(play());
+  });
+});
+
+describe('short selling variant', () => {
+  const SHORTING = { allowSelling: true, blackHole: true, allowShorting: true };
+
+  /** Ann founds Altair ($600, 5 shares) holding `betelgeuse` shares of Betelgeuse ($1,000); the hole is far away. */
+  function shortGame(betelgeuse = 0): GameState {
+    const s = blankGame('classic', 2, SHORTING);
+    s.hole = sq(s, '9L');
+    s.board[s.hole] = BLACK_HOLE;
+    s.board[sq(s, '4E')] = STAR;
+    s.board[sq(s, '7C')] = companyTile(1);
+    s.companies[1] = { size: 1, price: 1000 };
+    s.players[0].shares[1] = betelgeuse;
+    offer(s, sq(s, '4F'));
+    applyPlace(s, sq(s, '4F'));
+    return s;
+  }
+
+  it('needs both selling and the black hole', () => {
+    expect(() => makeConfig('classic', 48, { allowShorting: true, allowSelling: true })).toThrow();
+    expect(() => makeConfig('classic', 48, { allowShorting: true, blackHole: true })).toThrow();
+    expect(makeConfig('classic', 48, SHORTING).allowShorting).toBe(true);
+  });
+
+  it('sells shares you do not own, up to your net worth', () => {
+    const s = shortGame(); // Ann: $6,150 cash + 5 Altair at $600 = $9,150.
+    expect(tradeLimits(s, 1, [])).toEqual({ min: -9, max: 6 });
+    // Selling all 5 Altair and shorting 5 more uses $3,000 of the room and raises $6,000 to spend.
+    expect(tradeLimits(s, 1, [-10])).toEqual({ min: -6, max: 12 });
+    const next = finishTurn(s, [0, -9]);
+    expect(next.players[0].shares[1]).toBe(-9);
+    expect(next.players[0].cash).toBe(6150 + 9000);
+    expect(next.history[0].events).toContainEqual({ type: 'sell', player: 0, company: 1, qty: 9, proceeds: 9000 });
+    expect(() => finishTurn(s, [0, -10])).toThrow(/net worth/);
+    expect(() => finishTurn(s, [0, 0, -1])).toThrow(/inactive company/);
+  });
+
+  it('still rejects selling more than you own without the option', () => {
+    const s = shortGame();
+    s.config.allowShorting = false;
+    expect(tradeLimits(s, 0, []).min).toBe(-5);
+    expect(() => finishTurn(s, [-6])).toThrow(/more shares than you own/);
+  });
+
+  it('charges dividends on shorts, and lets an over-the-cap short be kept or covered but not grown', () => {
+    const s = shortGame(-10);
+    // 5% of 5 × $600 earned, minus 5% of 10 × $1,000 owed.
+    expect(s.pendingEvents).toContainEqual({ type: 'dividend', player: 0, amount: 150 - 500 });
+    expect(s.players[0].cash).toBe(6000 - 350);
+    expect(netWorth(s, 0)).toBe(5650 + 3000 - 10000);
+    expect(tradeLimits(s, 1, [])).toEqual({ min: 0, max: 5 });
+    expect(() => finishTurn(s, [0, -1])).toThrow(/net worth/);
+    expect(finishTurn(s, []).players[0].shares[1]).toBe(-10);
+    expect(finishTurn(s, [0, 3]).players[0].shares[1]).toBe(-7);
+    expect(finishTurn(s, [-1]).players[0].shares).toEqual([4, -10, 0, 0, 0]);
+  });
+
+  it('lets a player in debt sell or short, but not buy', () => {
+    const s = shortGame();
+    s.players[0].cash = -500;
+    expect(tradeLimits(s, 0, []).max).toBe(0);
+    expect(() => finishTurn(s, [1])).toThrow(/Not enough cash/);
+    expect(finishTurn(s, [-2]).players[0].cash).toBe(-500 + 1200);
+  });
+
+  it('closes a short in a merged-away company at the converted value, with no bonus', () => {
+    const s = blankGame('classic', 3, SHORTING);
+    s.hole = sq(s, '9L');
+    s.board[s.hole] = BLACK_HOLE;
+    for (const l of ['5C', '5D', '5E']) s.board[sq(s, l)] = companyTile(0);
+    for (const l of ['5G', '6G', '7G', '7F']) s.board[sq(s, l)] = companyTile(1);
+    s.companies[0] = { size: 3, price: 1000 };
+    s.companies[1] = { size: 4, price: 600 };
+    s.players[0].shares = [10, 3, 0, 0, 0];
+    s.players[1].shares = [0, 6, 0, 0, 0];
+    s.players[2].shares = [-9, 0, 0, 0, 0];
+    offer(s, sq(s, '5F'));
+    applyPlace(s, sq(s, '5F'));
+    expect(s.companies[1].price).toBe(1600);
+    // The whole 10 × $1,000 bonus goes to the only long holder.
+    expect(s.players[0].shares).toEqual([0, 8, 0, 0, 0]);
+    expect(s.players[0].cash).toBe(6000 + 10000 + 640);
+    // −9 converts to −5 (rounded up), bought back at $1,600; cash may go negative.
+    expect(s.players[2].shares).toEqual([0, 0, 0, 0, 0]);
+    expect(s.players[2].cash).toBe(6000 - 8000);
+    expect(s.pendingEvents).toContainEqual(
+      expect.objectContaining({ type: 'merge', bonuses: [10000, 0, 0], converted: [5, 0, 0], covered: [0, 0, 8000] }),
+    );
+  });
+
+  it('doubles a short when the company splits', () => {
+    const s = blankGame('classic', 2, SHORTING);
+    s.hole = sq(s, '9L');
+    s.board[s.hole] = BLACK_HOLE;
+    s.board[sq(s, '2B')] = companyTile(0);
+    s.board[sq(s, '2D')] = STAR;
+    s.companies[0] = { size: 1, price: 2600 };
+    s.players[1].shares[0] = -7;
+    offer(s, sq(s, '2C'));
+    applyPlace(s, sq(s, '2C'));
+    expect(s.players[1].shares[0]).toBe(-14);
   });
 });

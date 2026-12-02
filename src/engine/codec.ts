@@ -12,7 +12,7 @@ import { replay, type CpuLevel, type GameState, type TurnInput } from './game';
  *    |  |     |          Older links used "*" for Normal, which email clients turn into italics.
  *    |  |     └ seed
  *    |  └ preset code + game length, then "o" if players go in listed order (no suffix = random first player),
- *    |    then "s" if selling is allowed, then "h" if the black hole variant is on
+ *    |    then "s" if selling is allowed, "h" if the black hole variant is on, and "x" if short selling is on
  *    └ format version. Version 1 links predate the $100-per-tile price rule and replay without it.
  */
 export const FORMAT_VERSION = '2';
@@ -83,7 +83,8 @@ export function encodeSpec(spec: GameSpec): string {
       spec.config.totalMoves +
       (spec.config.randomStart ? '' : 'o') +
       (spec.config.allowSelling ? 's' : '') +
-      (spec.config.blackHole ? 'h' : ''),
+      (spec.config.blackHole ? 'h' : '') +
+      (spec.config.allowShorting ? 'x' : ''),
     spec.seed,
     spec.names.map((n, i) => (spec.cpu?.[i] ? CPU_MARKS[spec.cpu[i]!] : '') + encodeName(n)).join('~'),
     spec.turns.map(encodeTurn).join('-'),
@@ -97,7 +98,7 @@ export function decodeSpec(fragment: string): GameSpec {
   const [version, configCode, seed, namesPart, turnsPart] = parts;
   const legacy = version === LEGACY_VERSION;
   if (version !== FORMAT_VERSION && !legacy) throw new CodecError(`Unsupported link version ${version}`);
-  const cm = (legacy ? /^([a-z])(\d+)(o?)()()$/ : /^([a-z])(\d+)(o?)(s?)(h?)$/).exec(configCode);
+  const cm = (legacy ? /^([a-z])(\d+)(o?)()()()$/ : /^([a-z])(\d+)(o?)(s?)(h?)(x?)$/).exec(configCode);
   const preset = cm && (Object.keys(PRESETS) as PresetId[]).find((id) => PRESETS[id].code === cm[1]);
   if (!cm || !preset) throw new CodecError('Unknown game type');
   let config: GameConfig;
@@ -106,6 +107,7 @@ export function decodeSpec(fragment: string): GameSpec {
       randomStart: cm[3] !== 'o',
       allowSelling: cm[4] === 's',
       blackHole: cm[5] === 'h',
+      allowShorting: cm[6] === 'x',
       legacyPricing: legacy,
     });
   } catch (e) {

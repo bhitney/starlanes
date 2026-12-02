@@ -117,6 +117,25 @@ describe('game links', () => {
     expect(() => decodeSpec('1.c48h.abc.A~B.')).toThrow(CodecError);
   });
 
+  it('round-trips short selling as an "x" option, and needs selling and the black hole', () => {
+    const config = makeConfig('classic', 48, { allowSelling: true, blackHole: true, allowShorting: true });
+    let s = newGame(config, 'shortseed', ['A', 'B'], ['normal', 'normal']);
+    let shorted = false;
+    while (s.phase !== 'over') {
+      s = playCpuTurn(s);
+      shorted ||= s.players.some((p) => p.shares.some((n) => n < 0));
+    }
+    expect(shorted).toBe(true);
+    const link = encodeState(s);
+    expect(link).toMatch(/^2\.c48shx\./);
+    const back = decodeState(link);
+    expect(back.config.allowShorting).toBe(true);
+    expect(back.players).toEqual(s.players);
+    expect(decodeSpec('2.c48sh.abc.A~B.').config.allowShorting).toBe(false);
+    expect(() => decodeSpec('2.c48x.abc.A~B.')).toThrow(CodecError);
+    expect(() => decodeSpec('2.c48sx.abc.A~B.')).toThrow(CodecError);
+    expect(() => decodeSpec('2.c48hx.abc.A~B.')).toThrow(CodecError);
+  });
   it('marks computer players with a name prefix, and leaves human names alone', () => {
     const s = newGame(makeConfig('classic'), 'abc', ['Ann', 'Vega', '$*Bob!', 'Rigel'], [null, 'normal', null, 'easy']);
     const link = encodeState(s);

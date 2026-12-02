@@ -544,6 +544,10 @@ select:focus,
   color: var(--warn);
 }
 
+.short {
+  color: var(--danger);
+}
+
 .stepper {
   grid-area: step;
   display: flex;
