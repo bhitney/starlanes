@@ -508,6 +508,23 @@ export function standings(state: GameState): Standing[] {
     .sort((a, b) => b.worth - a.worth);
 }
 
+/** Each player's net worth at the start and after every move, rebuilt from the move log. */
+export function worthHistory(state: GameState): number[][] {
+  const s = newGame(
+    state.config,
+    state.seed,
+    state.players.map((p) => p.name),
+    state.players.map((p) => p.cpu),
+  );
+  const series = s.players.map((_, i) => [netWorth(s, i)]);
+  for (const t of state.history) {
+    applyPlace(s, t.cell);
+    applyFinish(s, t.buys);
+    series.forEach((points, i) => points.push(netWorth(s, i)));
+  }
+  return series;
+}
+
 /** Rebuild a game from its move log, validating every move. */
 export function replay(
   config: GameConfig,

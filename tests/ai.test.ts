@@ -6,8 +6,10 @@ import {
   applyFinish,
   applyPlace,
   maxAffordable,
+  netWorth,
   newGame,
   standings,
+  worthHistory,
   type CpuLevel,
   type GameState,
 } from '../src/engine/game';
@@ -75,6 +77,18 @@ describe('computer player', () => {
   it('holds its own with selling and the black hole on', () => {
     expect(winRate('normal', 'expanded', 48, 30, { allowSelling: true, blackHole: true })).toBeGreaterThan(0.6);
   }, 60_000);
+
+  it('rebuilds each player\'s net worth after every move for the final chart', () => {
+    let s = newGame(makeConfig('classic', 24, { allowSelling: true, blackHole: true }), 'chart', ['A', 'B', 'C'], ['normal', 'easy', 'normal']);
+    while (s.phase !== 'over') s = playCpuTurn(s);
+    const series = worthHistory(s);
+    expect(series).toHaveLength(3);
+    series.forEach((points, i) => {
+      expect(points).toHaveLength(s.history.length + 1);
+      expect(points[0]).toBe(s.config.startingCash);
+      expect(points.at(-1)).toBe(netWorth(s, i));
+    });
+  });
 
   it('keeps computer seats through a shared link', () => {
     let s = newGame(makeConfig('classic', 24, { allowSelling: true, randomStart: false }), 'link', ['Me', 'Vega', 'Rigel'], [null, 'normal', 'easy']);

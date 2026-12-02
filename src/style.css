@@ -621,6 +621,64 @@ select:focus,
   color: #fff6a8;
 }
 
+.worth-chart {
+  margin: 0 0 16px;
+}
+
+.worth-chart figcaption {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-bottom: 4px;
+}
+
+.worth-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.worth-chart .grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.worth-chart text {
+  fill: var(--muted);
+  font: 9px var(--font);
+}
+
+.worth-chart .ylab {
+  text-anchor: end;
+  dominant-baseline: middle;
+}
+
+.worth-chart .xlab {
+  text-anchor: middle;
+}
+
+.worth-chart polyline {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.worth-chart .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 6px;
+  font-size: 0.85rem;
+}
+
+.worth-chart .legend i {
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
 .banner {
   display: flex;
   flex-wrap: wrap;
