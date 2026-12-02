@@ -7,8 +7,9 @@ import { replay, type CpuLevel, type GameState, type TurnInput } from './game';
  *   #2.c48.k3x9q2ab.Ann~Bob.4f-0ca3-1zb2c10m4
  *    |  |     |        |       └ turns: 2-char base36 square ("zz" = no square), then trades:
  *    |  |     |        |         buys like "a3" (company A × 3), sells like "m4" (k–t = sell A–J; company C × 4)
- *    |  |     |        └ player names, "~" separated, percent-encoded; a leading raw "*" marks a
- *    |  |     |          Normal computer player and "!" an Easy one (names escape both, so they can't clash)
+ *    |  |     |        └ player names, "~" separated, percent-encoded; a leading raw "$" marks a
+ *    |  |     |          Normal computer player and "!" an Easy one (names escape both, so they can't clash).
+ *    |  |     |          Older links used "*" for Normal, which email clients turn into italics.
  *    |  |     └ seed
  *    |  └ preset code + game length, then "o" if players go in listed order (no suffix = random first player),
  *    |    then "s" if selling is allowed, then "h" if the black hole variant is on
@@ -32,7 +33,9 @@ export interface GameSpec {
   cpu?: (CpuLevel | null)[];
 }
 
-const CPU_MARKS: Record<CpuLevel, string> = { normal: '*', easy: '!' };
+const CPU_MARKS: Record<CpuLevel, string> = { normal: '$', easy: '!' };
+/** Still read so links shared before the switch to "$" keep their computer players. */
+const OLD_CPU_MARKS: Record<string, CpuLevel> = { '*': 'normal' };
 
 function encodeName(name: string): string {
   return encodeURIComponent(name).replace(
@@ -115,7 +118,8 @@ export function decodeSpec(fragment: string): GameSpec {
     names = namesPart.split('~').map((raw) => {
       const level = legacy
         ? undefined
-        : (Object.keys(CPU_MARKS) as CpuLevel[]).find((l) => raw.startsWith(CPU_MARKS[l]));
+        : ((Object.keys(CPU_MARKS) as CpuLevel[]).find((l) => raw.startsWith(CPU_MARKS[l])) ??
+          OLD_CPU_MARKS[raw[0]]);
       cpu.push(level ?? null);
       return decodeURIComponent(level ? raw.slice(1) : raw);
     });

@@ -51,9 +51,9 @@ tests/           Vitest tests for the rules, links, computer players and game ba
 A link doesn't store the board. It stores the setup, a random seed and every move made so far:
 
 ```
-#2.c48osh.fbx7ke06.Player%201~*Vega.1ka10-1al5a15-...
+#2.c48osh.fbx7ke06.Player%201~$Vega.1ka10-1al5a15-...
  │ │      │        │                 └ moves: square chosen, then shares bought/sold
- │ │      │        └ players (* = computer)
+ │ │      │        └ players ($ or ! = computer)
  │ │      └ seed
  │ └ galaxy, length and options
  └ link format version
