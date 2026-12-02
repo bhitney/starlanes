@@ -33,7 +33,7 @@ If every company slot is taken, squares that would found a new company aren't of
 ## Options
 
 - **Selling:** off in the 1977 original; when on, shares sell at the current price.
-- **Black hole `@`:** companies bordering it trade at half price. Each round it has a 20% chance of drifting one square,
+- **Black hole `@`:** companies bordering it trade at half price. Each round it has a 20% chance (30% in a Huge galaxy) of drifting one square,
   swallowing what's there (−1 square and −$100 a share). A company left with fewer than 2 squares goes bankrupt,
   and its shares become worthless. Push rivals' companies toward it.
 - **Computer players 🤖:** any seat can be Easy or Normal. They move automatically on whichever device has the game open.

@@ -1,4 +1,4 @@
-export type PresetId = 'classic' | 'expanded';
+export type PresetId = 'classic' | 'expanded' | 'huge';
 
 export interface GameConfig {
   preset: PresetId;
@@ -76,6 +76,7 @@ export interface PresetInfo {
   legacyLengths: readonly number[];
   defaultLength: number;
   starChance: number;
+  holeMoveChance: number;
 }
 
 export const PRESETS: Record<PresetId, PresetInfo> = {
@@ -91,6 +92,7 @@ export const PRESETS: Record<PresetId, PresetInfo> = {
     legacyLengths: [],
     defaultLength: 48,
     starChance: 0.05,
+    holeMoveChance: 0.2,
   },
   expanded: {
     id: 'expanded',
@@ -104,6 +106,21 @@ export const PRESETS: Record<PresetId, PresetInfo> = {
     legacyLengths: [64],
     defaultLength: 72,
     starChance: 0.05,
+    holeMoveChance: 0.2,
+  },
+  huge: {
+    id: 'huge',
+    code: 'u',
+    label: 'Huge',
+    description: 'Vast 20×16 galaxy with 10 companies, more stars and a restless black hole.',
+    rows: 20,
+    cols: 16,
+    companyCount: 10,
+    lengths: [48, 60, 72, 84, 96, 108, 120],
+    legacyLengths: [],
+    defaultLength: 96,
+    starChance: 0.07,
+    holeMoveChance: 0.3,
   },
 };
 
@@ -137,7 +154,7 @@ export function makeConfig(preset: PresetId, totalMoves?: number, options: Confi
     tileBonus: legacyPricing ? 0 : 100,
     allowSelling,
     blackHole,
-    holeMoveChance: 0.2,
+    holeMoveChance: p.holeMoveChance,
     holePenaltyPercent: 50,
     holeMinSize: 2,
   };

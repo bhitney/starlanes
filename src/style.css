@@ -743,6 +743,17 @@ select:focus,
   text-align: left;
 }
 
+/* Shrink the company and price columns to their contents. */
+.market tr > :nth-child(-n + 2):not([colspan]) {
+  width: 1%;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+
+.market abbr {
+  text-decoration: none;
+}
+
 .market thead th {
   color: var(--muted);
   font-weight: 400;
@@ -761,9 +772,10 @@ select:focus,
   font-weight: 400;
 }
 
-.legend {
-  margin: 10px 0 0;
-  font-size: 0.85rem;
+.board-legend {
+  margin: -2px 0 8px;
+  font-size: 0.8rem;
+  text-align: center;
 }
 
 @media (max-width: 480px) {

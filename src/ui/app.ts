@@ -20,7 +20,7 @@ import {
 } from '../engine/game';
 import { playCpuTurn } from '../engine/ai';
 import { randomSeed } from '../engine/rng';
-import { badge, coLabel, describeEvents, describeOutcome, describeTurn, esc, money } from './format';
+import { coLabel, describeEvents, describeOutcome, describeTurn, esc, money } from './format';
 import { canShareNative, copyText, gameUrl, mailHref, shareNative, smsHref } from './share';
 import { getSaved, listSaved, removeSaved, saveGame, type SavedGame } from './storage';
 
@@ -229,7 +229,7 @@ function renderHome(): string {
       <ul>
         <li>One black hole <span class="glyph hole">@</span> sits on the map. Its square can’t be played.</li>
         <li>While a company borders it, that company’s shares trade at <b>half price</b> (dividends and net worth too). The penalty lifts when the hole moves away.</li>
-        <li>At the end of each round there’s a <b>20% chance</b> it drifts one square up, down, left or right, swallowing whatever is there.</li>
+        <li>At the end of each round there’s a <b>20% chance</b> (30% in a Huge galaxy) it drifts one square up, down, left or right, swallowing whatever is there.</li>
         <li>A swallowed company square costs that company a square and $100 a share. A company left with fewer than 2 squares <b>goes bankrupt</b>: its shares become worthless and it leaves the map.</li>
                 <li>Tip: grow your rivals’ companies toward it, and keep yours away.</li>
       </ul>
@@ -424,7 +424,8 @@ function renderBoard(v: GameView): string {
       }
     }
   }
-  return html + '</div></div>';
+  return `${html}</div></div>
+    <p class="board-legend muted">* star &nbsp; + outpost${s.hole !== null ? ' &nbsp; @ black hole' : ''}</p>`;
 }
 
 function renderPlace(v: GameView): string {
@@ -680,16 +681,13 @@ function renderMarket(s: GameState): string {
     <h3>Market</h3>
     ${active.length ? '' : '<p class="muted">No companies yet. Place next to a star (*) or outpost (+) to found one.</p>'}
     <div class="table-wrap"><table>
-      <thead><tr><th>Company</th><th>Price</th>${head}</tr></thead>
+      <thead><tr><th><abbr title="Company">Co.</abbr></th><th>Price</th>${head}</tr></thead>
       <tbody>${rows}</tbody>
       <tfoot>
-        <tr><th>Cash</th><td></td>${s.players.map((p) => `<td>${money(p.cash)}</td>`).join('')}</tr>
-        <tr><th>Net worth</th><td></td>${s.players.map((_, i) => `<td><b>${money(netWorth(s, i))}</b></td>`).join('')}</tr>
+        <tr><th colspan="2">Cash</th>${s.players.map((p) => `<td>${money(p.cash)}</td>`).join('')}</tr>
+        <tr><th colspan="2">Net worth</th>${s.players.map((_, i) => `<td><b>${money(netWorth(s, i))}</b></td>`).join('')}</tr>
       </tfoot>
     </table></div>
-    <p class="legend muted">* star &nbsp; + outpost &nbsp; ${
-      s.hole !== null ? '@ black hole (<span class="hazard">⚠</span> half price while bordering it) &nbsp; ' : ''
-    }${s.companies.map((c, i) => (c.size > 0 ? badge(i) : '')).join(' ')}</p>
   </section>`;
 }
 

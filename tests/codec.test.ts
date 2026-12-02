@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeSpec, decodeState, encodeState, CodecError } from '../src/engine/codec';
 import { makeConfig } from '../src/engine/config';
+import { playCpuTurn } from '../src/engine/ai';
 import { finishTurn, newGame, placeTile, RuleError, type GameState } from '../src/engine/game';
 
 function playSome(turns: number): GameState {
@@ -26,6 +27,17 @@ describe('game links', () => {
     expect(back.board).toEqual(s.board);
     expect(back.players).toEqual(s.players);
     expect(back.candidates).toEqual(s.candidates);
+  });
+
+  it('round-trips a finished Huge game with a faster-drifting black hole', () => {
+    let s = newGame(makeConfig('huge', 120, { blackHole: true }), 'huge1', ['A', 'B'], ['normal', 'easy']);
+    expect([s.config.rows, s.config.cols, s.config.holeMoveChance]).toEqual([20, 16, 0.3]);
+    while (s.phase !== 'over') s = playCpuTurn(s);
+    const link = encodeState(s);
+    expect(link).toMatch(/^2\.u120h\.huge1\./);
+    const back = decodeState('#' + link);
+    expect(back.board).toEqual(s.board);
+    expect(back.players).toEqual(s.players);
   });
 
   it('encodes a new game with an empty move list', () => {
