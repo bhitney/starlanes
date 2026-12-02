@@ -83,6 +83,19 @@ flowchart LR
 - **Compatibility:** old links must keep replaying identically. Existing galaxy settings never change,
   and when a rule did change, the link format version went up and version 1 links replay with the old rule.
 
+### How long can a link get?
+
+Each move adds about 8 characters, and the longest game is 120 moves, so links have a fixed ceiling.
+In simulated games a finished link (including `https://bhitney.github.io/starlanes/#`) came to
+roughly 400–500 characters for a 48-move Classic game and at most about 1,200 for a 120-move Huge game.
+Opening one replays every move in a few milliseconds.
+
+That is well within practical limits. The game data sits after the `#`, which browsers never send to the
+server, so server URL limits don't apply, and browsers accept far longer URLs. iMessage, WhatsApp and
+Signal handle links this size easily. The only weak spots are some plain SMS/MMS apps and plain-text
+email clients that can wrap a long link onto several lines and break it. Links under about 2,000
+characters, which covers every game here, generally work everywhere.
+
 ### Why TypeScript
 
 - **The types describe the game.** `GameState`, `Player`, `Company`, `TurnInput` and the `GameEvent`
