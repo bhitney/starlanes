@@ -724,10 +724,12 @@ function priceTag(s: GameState, company: number): string {
 
 function renderMarket(s: GameState): string {
   const active = s.companies.map((c, i) => (c.size > 0 ? i : -1)).filter((i) => i >= 0);
+  // Equal widths keep the player columns evenly spaced instead of the last one taking the slack.
+  const width = `${(100 / s.players.length).toFixed(2)}%`;
   const head = s.players
     .map(
       (p, i) =>
-        `<th class="${i === s.currentPlayer && s.phase !== 'over' ? 'me' : ''}">${p.cpu ? '<span title="Computer player">🤖</span> ' : ''}${esc(p.name)}</th>`,
+        `<th style="width:${width}" class="${i === s.currentPlayer && s.phase !== 'over' ? 'me' : ''}">${p.cpu ? '<span title="Computer player">🤖</span> ' : ''}${esc(p.name)}</th>`,
     )
     .join('');
   const rows = active

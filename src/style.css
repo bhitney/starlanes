@@ -748,7 +748,8 @@ select:focus,
 }
 
 /* Shrink the company and price columns to their contents. */
-.market tr > :nth-child(-n + 2):not([colspan]) {
+.market thead tr > :nth-child(-n + 2),
+.market tbody tr > :nth-child(-n + 2) {
   width: 1%;
   padding-left: 2px;
   padding-right: 2px;
