@@ -621,49 +621,76 @@ select:focus,
   color: #fff6a8;
 }
 
-.worth-chart {
+.history-chart {
   margin: 0 0 16px;
 }
 
-.worth-chart figcaption {
+.history-chart figcaption {
   color: var(--muted);
   font-size: 0.85rem;
   margin-bottom: 4px;
 }
 
-.worth-chart svg {
+.history-chart svg {
   display: block;
   width: 100%;
   height: auto;
 }
 
-.worth-chart .grid {
+.history-chart .grid {
   stroke: var(--line);
   stroke-width: 1;
 }
 
-.worth-chart text {
+.history-chart text {
   fill: var(--muted);
   font: 9px var(--font);
 }
 
-.worth-chart .ylab {
+.history-chart .ylab {
   text-anchor: end;
   dominant-baseline: middle;
 }
 
-.worth-chart .xlab {
+.history-chart .xlab {
   text-anchor: middle;
 }
 
-.worth-chart polyline {
+.history-chart .mark {
+  fill: var(--panel);
+  stroke-width: 1.5;
+}
+
+.chart-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.chart-tabs .tab {
+  flex: 1;
+  padding: 5px 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: 0.8rem var(--font);
+  cursor: pointer;
+}
+
+.chart-tabs .tab.sel {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.history-chart polyline {
   fill: none;
   stroke-width: 2;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
 }
 
-.worth-chart .legend {
+.history-chart .legend {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
@@ -671,7 +698,7 @@ select:focus,
   font-size: 0.85rem;
 }
 
-.worth-chart .legend i {
+.history-chart .legend i {
   display: inline-block;
   width: 12px;
   height: 3px;

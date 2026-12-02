@@ -14,7 +14,7 @@ import {
   standings,
   tileCompany,
   tradeLimits,
-  worthHistory,
+  gameHistory,
   type CpuLevel,
   type GameState,
 } from '../engine/game';
@@ -49,7 +49,11 @@ interface GameView {
   mode: 'play' | 'handoff' | 'cpu';
   recapOpen: boolean;
   newer: SavedGame | null;
+  /** Which history chart the final screen shows. */
+  chart: ChartKind;
 }
+
+type ChartKind = 'worth' | 'cap' | 'price';
 
 type View = { name: 'home' } | SetupView | GameView | { name: 'error'; detail: string };
 
@@ -101,6 +105,7 @@ function gameView(state: GameState, mode: GameView['mode'], newer: SavedGame | n
     mode,
     recapOpen: true,
     newer,
+    chart: 'worth',
   };
 }
 
@@ -542,7 +547,7 @@ function renderOver(v: GameView): string {
     .join('');
   return `<section class="panel over">
     <ol class="standings">${rows}</ol>
-    ${worthChart(s)}
+    ${historyChart(v)}
     <h3>Share the results</h3>
     ${shareButtons(s)}
     <button class="btn big" data-action="rematch">Rematch</button>
@@ -552,44 +557,98 @@ function renderOver(v: GameView): string {
 const LINE_COLORS = ['#39ff88', '#5ab0ff', '#ffb347', '#ff6b9d', '#c792ea', '#f5e663'];
 
 const shortMoney = (n: number): string =>
-  n >= 1e6 ? `$${+(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `$${Math.round(n / 1e3)}K` : `$${n}`;
+  n >= 1e6
+    ? `$${+(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M`
+    : n >= 1e3
+      ? `$${+(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K`
+      : `$${n}`;
 
-/** Line chart of each player's net worth after every move. */
-function worthChart(s: GameState): string {
-  const series = worthHistory(s);
-  const moves = series[0].length - 1;
-  if (moves < 1) return '';
+interface ChartSeries {
+  label: string;
+  color: string;
+  /** One value per move; null leaves a gap. */
+  points: (number | null)[];
+  /** Moves to flag with a marker (share splits). */
+  marks?: number[];
+}
+
+const CHART_TABS: { kind: ChartKind; label: string; caption: string }[] = [
+  { kind: 'worth', label: 'Net worth', caption: 'Each player’s cash plus shares, by move' },
+  { kind: 'cap', label: 'Market cap', caption: 'Share price × shares owned, by move' },
+  { kind: 'price', label: 'Share price', caption: 'Share price by move · ○ marks a split' },
+];
+
+/** Final-screen chart with a toggle between net worth, market cap and share price. */
+function historyChart(v: GameView): string {
+  const s = v.state;
+  if (!s.history.length) return '';
+  const h = gameHistory(s);
+  const companies = (values: (number | null)[][], marks?: number[][]): ChartSeries[] =>
+    values
+      .map((points, c) => ({ label: COMPANIES[c].name, color: COMPANIES[c].color, points, marks: marks?.[c] }))
+      .filter((sr) => sr.points.some((p) => p !== null));
+  const series =
+    v.chart === 'worth'
+      ? s.players.map((p, i) => ({ label: p.name, color: LINE_COLORS[i % LINE_COLORS.length], points: h.worth[i] }))
+      : v.chart === 'cap'
+        ? companies(h.cap)
+        : companies(h.price, h.splits);
+  const tab = CHART_TABS.find((t) => t.kind === v.chart)!;
+  const tabs = CHART_TABS.map(
+    (t) =>
+      `<button class="tab${t.kind === v.chart ? ' sel' : ''}" data-action="chart" data-kind="${t.kind}" aria-pressed="${t.kind === v.chart}">${t.label}</button>`,
+  ).join('');
+  const legend = series.map((sr) => `<span><i style="background:${sr.color}"></i>${esc(sr.label)}</span>`).join('');
+  return `<figure class="history-chart">
+    <div class="chart-tabs">${tabs}</div>
+    <figcaption>${tab.caption}</figcaption>
+    ${series.length ? lineChart(series, s.history.length, `${tab.label} after every move`) : '<p class="muted">No companies were formed.</p>'}
+    <div class="legend">${legend}</div>
+  </figure>`;
+}
+
+function lineChart(series: ChartSeries[], moves: number, label: string): string {
   const [W, H, left, right, top, bottom] = [360, 190, 40, 8, 8, 18];
-  const raw = Math.max(...series.flat()) / 4;
+  const raw = Math.max(1, ...series.flatMap((sr) => sr.points.filter((p): p is number => p !== null))) / 4;
   const pow = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((v) => v >= raw)!;
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((n) => n >= raw)!;
   const ticks = Math.ceil((raw * 4) / step);
   const yMax = step * ticks;
-  const x = (m: number) => left + ((W - left - right) * m) / moves;
-  const y = (v: number) => H - bottom - ((H - top - bottom) * v) / yMax;
+  const x = (m: number) => (left + ((W - left - right) * m) / moves).toFixed(1);
+  const y = (n: number) => (H - bottom - ((H - top - bottom) * n) / yMax).toFixed(1);
   const grid = Array.from({ length: ticks + 1 }, (_, k) => {
-    const yy = y(k * step).toFixed(1);
+    const yy = y(k * step);
     return `<line x1="${left}" x2="${W - right}" y1="${yy}" y2="${yy}" class="grid"/>
       <text x="${left - 4}" y="${yy}" class="ylab">${shortMoney(k * step)}</text>`;
   }).join('');
   const every = moves <= 24 ? 6 : 12;
   const xlabs = Array.from({ length: Math.floor(moves / every) + 1 }, (_, k) => k * every)
-    .map((m) => `<text x="${x(m).toFixed(1)}" y="${H - 4}" class="xlab">${m}</text>`)
+    .map((m) => `<text x="${x(m)}" y="${H - 4}" class="xlab">${m}</text>`)
     .join('');
   const lines = series
-    .map((pts, i) => {
-      const d = pts.map((v, m) => `${x(m).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-      return `<polyline points="${d}" stroke="${LINE_COLORS[i % LINE_COLORS.length]}"/>`;
+    .map((sr) => {
+      // Split into unbroken runs so a company that vanishes (or a reused letter) doesn't draw a joining line.
+      const runs: number[][] = [[]];
+      sr.points.forEach((p, m) => {
+        if (p === null) runs.push([]);
+        else runs[runs.length - 1].push(m);
+      });
+      const paths = runs
+        .filter((r) => r.length)
+        .map((r) =>
+          r.length === 1
+            ? `<circle cx="${x(r[0])}" cy="${y(sr.points[r[0]]!)}" r="1.5" fill="${sr.color}"/>`
+            : `<polyline points="${r.map((m) => `${x(m)},${y(sr.points[m]!)}`).join(' ')}" stroke="${sr.color}"/>`,
+        )
+        .join('');
+      const marks = (sr.marks ?? [])
+        .filter((m) => sr.points[m] !== null)
+        .map((m) => `<circle cx="${x(m)}" cy="${y(sr.points[m]!)}" r="3" class="mark" stroke="${sr.color}"/>`)
+        .join('');
+      return paths + marks;
     })
     .join('');
-  const legend = s.players
-    .map((p, i) => `<span><i style="background:${LINE_COLORS[i % LINE_COLORS.length]}"></i>${esc(p.name)}</span>`)
-    .join('');
-  return `<figure class="worth-chart">
-    <figcaption>Net worth by move</figcaption>
-    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Net worth of each player after every move">${grid}${xlabs}${lines}</svg>
-    <div class="legend">${legend}</div>
-  </figure>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${grid}${xlabs}${lines}</svg>`;
 }
 
 /** Current trading price, flagged when the black hole has halved it. */
@@ -715,6 +774,9 @@ async function onClick(e: MouseEvent): Promise<void> {
     case 'toggle-recap':
       e.preventDefault();
       v.recapOpen = !v.recapOpen;
+      break;
+    case 'chart':
+      v.chart = target.dataset.kind as ChartKind;
       break;
     case 'dismiss-newer':
       v.newer = null;

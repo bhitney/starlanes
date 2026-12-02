@@ -6,10 +6,11 @@ import {
   applyFinish,
   applyPlace,
   maxAffordable,
+  gameHistory,
   netWorth,
   newGame,
+  sharePrice,
   standings,
-  worthHistory,
   type CpuLevel,
   type GameState,
 } from '../src/engine/game';
@@ -78,16 +79,25 @@ describe('computer player', () => {
     expect(winRate('normal', 'expanded', 48, 30, { allowSelling: true, blackHole: true })).toBeGreaterThan(0.6);
   }, 60_000);
 
-  it('rebuilds each player\'s net worth after every move for the final chart', () => {
-    let s = newGame(makeConfig('classic', 24, { allowSelling: true, blackHole: true }), 'chart', ['A', 'B', 'C'], ['normal', 'easy', 'normal']);
+  it('rebuilds net worth, share prices and market caps after every move for the final charts', () => {
+    let s = newGame(makeConfig('classic', 48, { allowSelling: true, blackHole: true }), 'chart', ['A', 'B', 'C'], ['normal', 'easy', 'normal']);
     while (s.phase !== 'over') s = playCpuTurn(s);
-    const series = worthHistory(s);
-    expect(series).toHaveLength(3);
-    series.forEach((points, i) => {
+    const h = gameHistory(s);
+    h.worth.forEach((points, i) => {
       expect(points).toHaveLength(s.history.length + 1);
       expect(points[0]).toBe(s.config.startingCash);
       expect(points.at(-1)).toBe(netWorth(s, i));
     });
+    s.companies.forEach((co, c) => {
+      expect(h.price[c][0]).toBeNull();
+      const price = co.size > 0 ? sharePrice(s, c) : null;
+      const held = s.players.reduce((sum, p) => sum + p.shares[c], 0);
+      expect(h.price[c].at(-1)).toBe(price);
+      expect(h.cap[c].at(-1)).toBe(price === null ? null : price * held);
+    });
+    const splits = s.history.flatMap((t, m) => t.events.flatMap((e) => (e.type === 'split' ? [[e.company, m + 1]] : [])));
+    expect(splits.length).toBeGreaterThan(0);
+    for (const [c, m] of splits) expect(h.splits[c]).toContain(m);
   });
 
   it('keeps computer seats through a shared link', () => {

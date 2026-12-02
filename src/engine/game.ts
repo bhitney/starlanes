@@ -508,21 +508,50 @@ export function standings(state: GameState): Standing[] {
     .sort((a, b) => b.worth - a.worth);
 }
 
-/** Each player's net worth at the start and after every move, rebuilt from the move log. */
-export function worthHistory(state: GameState): number[][] {
+/** Per-move snapshots for the final-screen charts; index 0 is the start, then one entry per move. */
+export interface GameHistory {
+  /** Net worth per player. */
+  worth: number[][];
+  /** Trading share price per company; null while the company doesn't exist. */
+  price: (number | null)[][];
+  /** Share price × shares held by players, per company; null while the company doesn't exist. */
+  cap: (number | null)[][];
+  /** Move numbers at which each company split. */
+  splits: number[][];
+}
+
+/** Rebuild the per-move chart history from the move log. */
+export function gameHistory(state: GameState): GameHistory {
   const s = newGame(
     state.config,
     state.seed,
     state.players.map((p) => p.name),
     state.players.map((p) => p.cpu),
   );
-  const series = s.players.map((_, i) => [netWorth(s, i)]);
-  for (const t of state.history) {
+  const companies = s.companies.map((_, i) => i);
+  const h: GameHistory = {
+    worth: s.players.map(() => []),
+    price: companies.map(() => []),
+    cap: companies.map(() => []),
+    splits: companies.map(() => []),
+  };
+  const snapshot = () => {
+    h.worth.forEach((points, i) => points.push(netWorth(s, i)));
+    for (const c of companies) {
+      const price = s.companies[c].size > 0 ? sharePrice(s, c) : null;
+      const held = s.players.reduce((sum, p) => sum + p.shares[c], 0);
+      h.price[c].push(price);
+      h.cap[c].push(price === null ? null : price * held);
+    }
+  };
+  snapshot();
+  state.history.forEach((t, m) => {
     applyPlace(s, t.cell);
     applyFinish(s, t.buys);
-    series.forEach((points, i) => points.push(netWorth(s, i)));
-  }
-  return series;
+    for (const e of t.events) if (e.type === 'split') h.splits[e.company].push(m + 1);
+    snapshot();
+  });
+  return h;
 }
 
 /** Rebuild a game from its move log, validating every move. */
