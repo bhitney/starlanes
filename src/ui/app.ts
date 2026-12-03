@@ -302,13 +302,13 @@ function renderSetup(v: SetupView): string {
       ${v.names.length < 4 ? '<button class="btn" data-action="add-player">+ Add player</button>' : ''}
       <p class="muted">Computer players (🤖) take their turns automatically on whichever device has the game open.</p>
       <h3>Who goes first</h3>
-      <label class="option ${v.randomStart ? 'on' : ''}">
-        <input type="radio" name="starter" value="random" ${v.randomStart ? 'checked' : ''}>
-        <span><b>Random player</b></span>
-      </label>
       <label class="option ${v.randomStart ? '' : 'on'}">
         <input type="radio" name="starter" value="first" ${v.randomStart ? '' : 'checked'}>
         <span><b>Player 1</b> <span class="muted">(top of the list)</span></span>
+      </label>
+      <label class="option ${v.randomStart ? 'on' : ''}">
+        <input type="radio" name="starter" value="random" ${v.randomStart ? 'checked' : ''}>
+        <span><b>Random player</b></span>
       </label>
       <p class="muted">Play then continues down the list.</p>
     </section>
@@ -589,9 +589,11 @@ function shareButtons(s: GameState): string {
 }
 
 function renderHandoff(v: GameView): string {
-  const next = esc(v.state.players[v.state.currentPlayer].name);
+  const s = v.state;
+  const next = esc(s.players[s.currentPlayer].name);
+  const humanMoved = s.history.some((h) => !s.players[h.player].cpu);
   return `<section class="panel handoff">
-    <h3>Turn complete — send the game to ${next}</h3>
+    <h3>${humanMoved ? 'Turn complete' : 'Game ready'} — send the game to ${next}</h3>
     ${shareButtons(v.state)}
     <p class="or">or, if ${next} is right here:</p>
     <button class="btn big" data-action="play-here">${next} plays on this device</button>
@@ -778,7 +780,7 @@ async function onClick(e: MouseEvent): Promise<void> {
         length: PRESETS.classic.defaultLength,
         names: ['', ''],
         cpu: [null, null],
-        randomStart: true,
+        randomStart: false,
         allowSelling: false,
         blackHole: false,
         allowShorting: false,
@@ -822,7 +824,9 @@ async function onClick(e: MouseEvent): Promise<void> {
       history.pushState(null, '', '#' + encodeState(state));
       const g = gameView(state, 'play');
       view = g;
-      runCpu(g, null);
+      // Whoever set the game up is taken to be the first human listed; if someone else
+      // moves first, offer to send them the link instead of starting their turn here.
+      runCpu(g, v.cpu.findIndex((c) => !c));
       render(true);
       return;
     }
