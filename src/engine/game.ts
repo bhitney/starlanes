@@ -55,6 +55,10 @@ export type GameEvent =
   | { type: 'sell'; player: number; company: number; qty: number; proceeds: number }
   /** The black hole drifted from `from` to `to`, swallowing what was there (`company` is -1 unless a company square). */
   | { type: 'hole'; from: number; to: number; swallowed: 'nothing' | 'star' | 'outpost' | 'company'; company: number }
+  /** High Volatility: the black hole at `cell` collapsed into a star. */
+  | { type: 'collapse'; cell: number }
+  /** High Volatility: the star at `cell` collapsed into a new black hole. */
+  | { type: 'reform'; cell: number }
   /** A company shrank below the minimum size; `lost` is each player's now-worthless share count. */
   | { type: 'bankrupt'; company: number; lost: number[] };
 
@@ -418,6 +422,40 @@ function driftHole(state: GameState, moveNumber: number, events: GameEvent[]): v
   events.push({ type: 'bankrupt', company, lost });
 }
 
+/**
+ * The black hole's once-per-round step. Without High Volatility it only drifts. With it, the hole may
+ * first collapse into a star (and then doesn't drift), or, while there is no hole, a random star may
+ * become one. Collapse and re-formation use their own random streams so other games replay unchanged.
+ */
+export function roundHole(state: GameState, moveNumber: number, events: GameEvent[]): void {
+  if (!state.config.highVolatility) {
+    driftHole(state, moveNumber, events);
+    return;
+  }
+  if (state.hole !== null) {
+    if (rngFor(state.seed, 'collapse', moveNumber)() < state.config.holeCollapseChance) {
+      const cell = state.hole;
+      state.board[cell] = STAR;
+      state.hole = null;
+      events.push({ type: 'collapse', cell });
+      return;
+    }
+    driftHole(state, moveNumber, events);
+    return;
+  }
+  const rng = rngFor(state.seed, 'reform', moveNumber);
+  if (rng() >= state.config.holeReformChance) return;
+  const stars: number[] = [];
+  state.board.forEach((v, i) => {
+    if (v === STAR) stars.push(i);
+  });
+  if (stars.length === 0) return;
+  const cell = stars[Math.floor(rng() * stars.length)];
+  state.board[cell] = BLACK_HOLE;
+  state.hole = cell;
+  events.push({ type: 'reform', cell });
+}
+
 /** Mutating end-of-turn trading; use `finishTurn` for an immutable update. Sales settle before purchases. */
 export function applyFinish(state: GameState, rawBuys: readonly number[]): void {
   if (state.phase !== 'buy') throw new RuleError('Not in buying phase');
@@ -459,7 +497,7 @@ export function applyFinish(state: GameState, rawBuys: readonly number[]): void 
   });
   const completed = state.moveNumber + 1;
   if (completed < state.config.totalMoves && completed % state.players.length === 0) {
-    driftHole(state, completed, events);
+    roundHole(state, completed, events);
   }
   state.history.push({ player: state.currentPlayer, cell: state.pendingCell, buys, events });
   state.pendingCell = null;

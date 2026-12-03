@@ -36,6 +36,8 @@ interface SetupView {
   blackHole: boolean;
   /** Only takes effect with both selling and the black hole on. */
   allowShorting: boolean;
+  /** Only takes effect with the black hole on. */
+  highVolatility: boolean;
 }
 
 interface GameView {
@@ -254,6 +256,12 @@ function renderHome(): string {
         <li>A swallowed company square costs that company a square and $100 a share. A company left with fewer than 2 squares <b>goes bankrupt</b>: its shares become worthless and it leaves the map.</li>
         <li>Tip: grow your rivals’ companies toward it, and keep yours away.</li>
       </ul>
+      <h4>Optional: high volatility</h4>
+      <ul>
+        <li>Needs the black hole. Its chance of drifting each round goes up by 20 points (40%, or 50% in a Huge galaxy).</li>
+        <li>Each round there’s also a <b>10% chance</b> the black hole <b>collapses into a star</b> <span class="glyph star">*</span> where it stands instead of drifting.</li>
+        <li>While there’s no black hole, each later round has a <b>25% chance</b> a random star collapses into a new one. Companies bordering it trade at half price again.</li>
+      </ul>
       <h4>Optional: short selling</h4>
       <ul>
         <li>Needs both selling and the black hole. Sell shares you don’t own: you get the cash now and your holding goes <b>negative</b>. Buy them back (cover) later, hopefully cheaper.</li>
@@ -350,6 +358,14 @@ function renderSetup(v: SetupView): string {
         <input type="radio" name="hazard" value="hole" ${v.blackHole ? 'checked' : ''}>
         <span><b>Black hole</b> <span class="muted">(drifts now and then, swallowing squares; bordering companies trade at half price and can go bankrupt)</span></span>
       </label>
+      <label class="option ${volatileOn(v) ? 'on' : ''}">
+        <input type="checkbox" name="volatility" ${volatileOn(v) ? 'checked' : ''} ${v.blackHole ? '' : 'disabled'}>
+        <span><b>High volatility</b> <span class="muted">${
+          v.blackHole
+            ? '(the hole drifts more often, can collapse into a star and re-form from another star)'
+            : '(needs Black hole)'
+        }</span></span>
+      </label>
     </section>
     <section class="panel"><h3>Short selling</h3>
       <label class="option ${shortingOn(v) ? 'on' : ''}">
@@ -371,6 +387,10 @@ function canShort(v: SetupView): boolean {
 
 function shortingOn(v: SetupView): boolean {
   return canShort(v) && v.allowShorting;
+}
+
+function volatileOn(v: SetupView): boolean {
+  return v.blackHole && v.highVolatility;
 }
 
 /** Default name for a computer seat: the first star name no other seat is using. */
@@ -489,7 +509,9 @@ function renderBoard(v: GameView): string {
     }
   }
   return `${html}</div></div>
-    <p class="board-legend muted">* star &nbsp; + outpost${s.hole !== null ? ' &nbsp; @ black hole' : ''}</p>`;
+    <p class="board-legend muted">* star &nbsp; + outpost${
+      s.hole !== null ? ' &nbsp; @ black hole' : s.config.blackHole ? ' &nbsp; (no black hole right now)' : ''
+    }</p>`;
 }
 
 function renderPlace(v: GameView): string {
@@ -819,6 +841,7 @@ async function onClick(e: MouseEvent): Promise<void> {
         allowSelling: false,
         blackHole: false,
         allowShorting: false,
+        highVolatility: false,
       };
       render(true);
       return;
@@ -853,6 +876,7 @@ async function onClick(e: MouseEvent): Promise<void> {
         allowSelling: v.allowSelling,
         blackHole: v.blackHole,
         allowShorting: shortingOn(v),
+        highVolatility: volatileOn(v),
       });
       const state = newGame(config, randomSeed(8), names, v.cpu);
       saveGame(state);
@@ -947,6 +971,7 @@ async function onClick(e: MouseEvent): Promise<void> {
         allowSelling: s.config.allowSelling,
         blackHole: s.config.blackHole,
         allowShorting: s.config.allowShorting,
+        highVolatility: s.config.highVolatility,
       };
       render(true);
       return;
@@ -975,6 +1000,8 @@ function onChange(e: Event): void {
       v.blackHole = el.value === 'hole';
     } else if (el.name === 'shorting') {
       v.allowShorting = (el as HTMLInputElement).checked;
+    } else if (el.name === 'volatility') {
+      v.highVolatility = (el as HTMLInputElement).checked;
     } else if (el.dataset.cpu !== undefined) {
       v.cpu[Number(el.dataset.cpu)] = (el.value || null) as CpuLevel | null;
     } else {
