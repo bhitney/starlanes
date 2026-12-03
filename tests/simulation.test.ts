@@ -93,4 +93,11 @@ describe('simulation', () => {
     }
     console.table(rows);
   }, 60_000);
+
+  it('keeps the invariants when the black hole collapses and re-forms', () => {
+    for (const id of Object.keys(PRESETS) as PresetId[]) {
+      const r = simulate(id, PRESETS[id].defaultLength, 40, { blackHole: true, highVolatility: true });
+      expect(r.formedPerGame).toBeGreaterThan(1);
+    }
+  }, 60_000);
 });

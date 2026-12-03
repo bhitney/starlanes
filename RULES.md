@@ -36,6 +36,9 @@ If every company slot is taken, squares that would found a new company aren't of
 - **Black hole `@`:** companies bordering it trade at half price. Each round it has a 20% chance (30% in a Huge galaxy) of drifting one square,
   swallowing what's there (−1 square and −$100 a share). A company left with fewer than 2 squares goes bankrupt,
   and its shares become worthless. Push rivals' companies toward it.
+- **High volatility** (needs the black hole): the hole drifts 20 points more often (40%, or 50% in a Huge galaxy).
+  Each round it also has a 10% chance of collapsing into a star where it stands. While there's no hole, each later
+  round has a 25% chance that a random star collapses into a new one.
 - **Short selling** (needs Selling and the black hole): sell shares you don't own for cash now; your holding goes negative
   until you buy them back. Your shorts can't be worth more than your net worth when you open or add to one. While short,
   you pay the 5% dividend and a split doubles your short. A merger closes it at the converted value (half the shares,

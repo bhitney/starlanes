@@ -33,8 +33,14 @@ export interface GameConfig {
   allowShorting: boolean;
   /** Variant: one black hole drifts around the map, swallowing whatever it moves onto. */
   blackHole: boolean;
-  /** Chance, at the end of each round, that the black hole drifts one square. */
+  /** Variant (needs the black hole): faster hole, which can collapse into a star and re-form from one. */
+  highVolatility: boolean;
+  /** Chance, at the end of each round, that the black hole drifts one square (boosted by High Volatility). */
   holeMoveChance: number;
+  /** Chance, at the end of each round, that the black hole collapses into a star (High Volatility only). */
+  holeCollapseChance: number;
+  /** Chance, at the end of each round with no black hole, that a random star becomes one (High Volatility only). */
+  holeReformChance: number;
   /** Share-price discount for a company while any of its squares borders the black hole. */
   holePenaltyPercent: number;
   /** A company left with fewer squares than this after the black hole swallows one goes bankrupt. */
@@ -46,6 +52,7 @@ export interface ConfigOptions {
   allowSelling?: boolean;
   blackHole?: boolean;
   allowShorting?: boolean;
+  highVolatility?: boolean;
   /** Links from before the per-tile price fix replay without it. */
   legacyPricing?: boolean;
 }
@@ -130,18 +137,29 @@ export const PRESETS: Record<PresetId, PresetInfo> = {
   },
 };
 
+/** High Volatility: extra chance each round that the black hole drifts. */
+export const HV_MOVE_BOOST = 0.2;
+/** High Volatility: chance each round that the black hole collapses into a star. */
+export const HV_COLLAPSE_CHANCE = 0.1;
+/** High Volatility: chance each round, while there's no black hole, that a star becomes one. */
+export const HV_REFORM_CHANCE = 0.25;
+
 export function makeConfig(preset: PresetId, totalMoves?: number, options: ConfigOptions = {}): GameConfig {
   const {
     randomStart = true,
     allowSelling = false,
     blackHole = false,
     allowShorting = false,
+    highVolatility = false,
     legacyPricing = false,
   } = options;
   const p = PRESETS[preset];
   if (!p) throw new Error(`Unknown preset: ${preset}`);
   if (allowShorting && !(allowSelling && blackHole)) {
     throw new Error('Short selling needs both selling and the black hole');
+  }
+  if (highVolatility && !blackHole) {
+    throw new Error('High volatility needs the black hole');
   }
   const moves = totalMoves ?? p.defaultLength;
   if (!p.lengths.includes(moves) && !p.legacyLengths.includes(moves)) {
@@ -170,7 +188,10 @@ export function makeConfig(preset: PresetId, totalMoves?: number, options: Confi
     allowSelling,
     allowShorting,
     blackHole,
-    holeMoveChance: p.holeMoveChance,
+    highVolatility,
+    holeMoveChance: highVolatility ? Math.round((p.holeMoveChance + HV_MOVE_BOOST) * 100) / 100 : p.holeMoveChance,
+    holeCollapseChance: highVolatility ? HV_COLLAPSE_CHANCE : 0,
+    holeReformChance: highVolatility ? HV_REFORM_CHANCE : 0,
     holePenaltyPercent: 50,
     holeMinSize: 2,
   };

@@ -136,6 +136,25 @@ describe('game links', () => {
     expect(() => decodeSpec('2.c48sx.abc.A~B.')).toThrow(CodecError);
     expect(() => decodeSpec('2.c48hx.abc.A~B.')).toThrow(CodecError);
   });
+
+  it('round-trips high volatility as a "v" option, and needs the black hole', () => {
+    let s = newGame(makeConfig('classic', 48, { blackHole: true, highVolatility: true }), 'hv1', ['A', 'B']);
+    while (s.phase !== 'over') s = finishTurn(placeTile(s, s.candidates[0] ?? null), []);
+    const events = s.history.flatMap((h) => h.events).map((e) => e.type);
+    expect(events).toContain('collapse');
+    expect(events).toContain('reform');
+    const link = encodeState(s);
+    expect(link).toMatch(/^2\.c48hv\./);
+    const back = decodeState(link);
+    expect(back.config.highVolatility).toBe(true);
+    expect(back.hole).toBe(s.hole);
+    expect(back.board).toEqual(s.board);
+    expect(back.history).toEqual(s.history);
+    expect(decodeSpec('2.c48shxv.abc.A~B.').config).toMatchObject({ allowShorting: true, highVolatility: true });
+    expect(decodeSpec('2.c48h.abc.A~B.').config.highVolatility).toBe(false);
+    expect(() => decodeSpec('2.c48v.abc.A~B.')).toThrow(CodecError);
+    expect(() => decodeSpec('2.c48vh.abc.A~B.')).toThrow(CodecError);
+  });
   it('marks computer players with a name prefix, and leaves human names alone', () => {
     const s = newGame(makeConfig('classic'), 'abc', ['Ann', 'Vega', '$*Bob!', 'Rigel'], [null, 'normal', null, 'easy']);
     const link = encodeState(s);

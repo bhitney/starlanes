@@ -64,6 +64,10 @@ export function describeEvent(state: GameState, e: GameEvent): string | null {
             : `, swallowing ${e.swallowed === 'star' ? 'a star' : 'an outpost'}`;
       return `<strong>the black hole drifted</strong> from ${sq(e.from)} to ${sq(e.to)}${what}`;
     }
+    case 'collapse':
+      return `<strong>the black hole collapsed</strong> into a star at ${sq(e.cell)}`;
+    case 'reform':
+      return `<strong>a star at ${sq(e.cell)} collapsed</strong> into a new black hole`;
     case 'bankrupt': {
       const losers = e.lost
         .map((n, i) =>

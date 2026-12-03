@@ -21,6 +21,8 @@ import {
   tradeLimits,
   type GameState,
 } from '../src/engine/game';
+import { encodeState } from '../src/engine/codec';
+import { hashString } from '../src/engine/rng';
 import { blankGame, offer, sq } from './helpers';
 
 describe('setup and candidates', () => {
@@ -324,6 +326,107 @@ describe('black hole variant', () => {
     const a = play();
     expect(a.history.flatMap((h) => h.events).filter((e) => e.type === 'hole').length).toBeGreaterThan(0);
     expect(replay(a.config, a.seed, a.players.map((p) => p.name), a.history.map((h) => ({ cell: h.cell, buys: h.buys })))).toEqual(play());
+  });
+
+  it('replays a plain black hole game exactly as before high volatility existed', () => {
+    let s = newGame(makeConfig('classic', 48, { blackHole: true, allowSelling: true }), 'drift', ['A', 'B', 'C']);
+    while (s.phase !== 'over') s = finishTurn(placeTile(s, s.candidates[0] ?? null), []);
+    const drifts = s.history.flatMap((h) => h.events).flatMap((e) => (e.type === 'hole' ? [[e.from, e.to]] : []));
+    expect(drifts).toEqual([[78, 77], [77, 76]]);
+    expect(s.hole).toBe(76);
+    expect(hashString(s.board.join(','))).toBe(2695464534);
+    expect(hashString(encodeState(s))).toBe(3283375800);
+  });
+
+  describe('high volatility', () => {
+    /** Turns high volatility on with forced collapse/re-form odds. */
+    function volatile(s: GameState, collapse: number, reform: number): GameState {
+      s.config.highVolatility = true;
+      s.config.holeCollapseChance = collapse;
+      s.config.holeReformChance = reform;
+      return s;
+    }
+
+    /** A high volatility game whose hole has already gone. */
+    function holeless(reform: number): GameState {
+      const s = volatile(blankGame('classic', 2, { blackHole: true }), 0, reform);
+      s.hole = null;
+      return s;
+    }
+
+    it('requires the black hole and speeds up its drift by 20 points', () => {
+      expect(() => makeConfig('classic', 48, { highVolatility: true })).toThrow(/black hole/);
+      expect(makeConfig('classic', 48, { blackHole: true })).toMatchObject({
+        highVolatility: false,
+        holeMoveChance: 0.2,
+        holeCollapseChance: 0,
+        holeReformChance: 0,
+      });
+      expect(makeConfig('classic', 48, { blackHole: true, highVolatility: true })).toMatchObject({
+        highVolatility: true,
+        holeMoveChance: 0.4,
+        holeCollapseChance: 0.1,
+        holeReformChance: 0.25,
+      });
+      expect(makeConfig('expanded', 48, { blackHole: true, highVolatility: true }).holeMoveChance).toBe(0.4);
+      expect(makeConfig('huge', 48, { blackHole: true, highVolatility: true }).holeMoveChance).toBe(0.5);
+    });
+
+    it('collapses the hole into a star instead of drifting', () => {
+      const s = volatile(setup(0, ['1B', '2A'], '1A'), 1, 1);
+      endRound(s);
+      expect(s.hole).toBeNull();
+      expect(s.board[sq(s, '1A')]).toBe(STAR);
+      expect(s.board).not.toContain(BLACK_HOLE);
+      expect(s.companies[0].size).toBe(2);
+      const events = s.history[0].events;
+      expect(events).toContainEqual({ type: 'collapse', cell: sq(s, '1A') });
+      expect(events.some((e) => e.type === 'hole' || e.type === 'reform')).toBe(false);
+      expect(nearHole(s, 0)).toBe(false);
+    });
+
+    it('drifts as usual when the hole does not collapse', () => {
+      const s = volatile(setup(0, ['1B', '2A', '2B', '3B'], '1A', 900), 0, 1);
+      endRound(s);
+      expect(s.history[0].events.filter((e) => e.type === 'hole')).toHaveLength(1);
+      expect(s.board[s.hole!]).toBe(BLACK_HOLE);
+    });
+
+    it('re-forms the hole from an existing star in a later round', () => {
+      const s = holeless(1);
+      s.board[sq(s, '5E')] = STAR;
+      endRound(s);
+      expect(s.hole).toBe(sq(s, '5E'));
+      expect(s.board[sq(s, '5E')]).toBe(BLACK_HOLE);
+      expect(s.board.filter((v) => v === BLACK_HOLE)).toHaveLength(1);
+      expect(s.history[0].events).toContainEqual({ type: 'reform', cell: sq(s, '5E') });
+    });
+
+    it('stays without a hole when there are no stars, or the re-form roll fails', () => {
+      const noStars = holeless(1);
+      endRound(noStars);
+      expect(noStars.hole).toBeNull();
+      expect(noStars.history[0].events).toEqual([]);
+
+      const unlucky = holeless(0);
+      unlucky.board[sq(unlucky, '5E')] = STAR;
+      endRound(unlucky);
+      expect(unlucky.hole).toBeNull();
+      expect(unlucky.board[sq(unlucky, '5E')]).toBe(STAR);
+    });
+
+    it('plays deterministically from the seed, collapsing and re-forming', () => {
+      const play = () => {
+        let s = newGame(makeConfig('classic', 48, { blackHole: true, highVolatility: true }), 'hv1', ['A', 'B']);
+        while (s.phase !== 'over') s = finishTurn(placeTile(s, s.candidates[0] ?? null), []);
+        return s;
+      };
+      const a = play();
+      const types = a.history.flatMap((h) => h.events).map((e) => e.type);
+      expect(types).toContain('collapse');
+      expect(types).toContain('reform');
+      expect(replay(a.config, a.seed, ['A', 'B'], a.history.map((h) => ({ cell: h.cell, buys: h.buys })))).toEqual(play());
+    });
   });
 });
 
