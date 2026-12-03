@@ -1,4 +1,4 @@
-import { decodeState, encodeState } from '../engine/codec';
+import { decodeSpec, decodeState, encodeState, findDivergence, specFromState } from '../engine/codec';
 import { cellLabel, COLUMN_LETTERS, COMPANIES, makeConfig, PRESETS, type PresetId } from '../engine/config';
 import {
   BLACK_HOLE,
@@ -51,6 +51,8 @@ interface GameView {
   mode: 'play' | 'handoff' | 'cpu';
   recapOpen: boolean;
   newer: SavedGame | null;
+  /** Set when the link rewrites history this device already saw; play waits until the player chooses. */
+  changed: { saved: SavedGame; what: string } | null;
   /** Which history chart the final screen shows. */
   chart: ChartKind;
 }
@@ -86,16 +88,32 @@ function route(): void {
     try {
       const state = decodeState(hash);
       const stored = getSaved(state.seed);
-      const newer = stored && stored.moveNumber > state.moveNumber ? stored : null;
-      if (!newer) saveGame(state);
+      const changed = stored ? describeChange(stored, state) : null;
+      const newer = !changed && stored && stored.moveNumber > state.moveNumber ? stored : null;
+      if (!newer && !changed) saveGame(state);
       const v = gameView(state, 'play', newer);
+      v.changed = changed && stored ? { saved: stored, what: changed } : null;
       view = v;
-      if (!newer) runCpu(v, null);
+      if (!newer && !changed) runCpu(v, null);
     } catch (e) {
       view = { name: 'error', detail: (e as Error).message };
     }
   }
   render(true);
+}
+
+/** What a link changed in a game this device has already seen, or null if it just continues it. */
+function describeChange(saved: SavedGame, s: GameState): string | null {
+  let d;
+  try {
+    d = findDivergence(decodeSpec(saved.hash), specFromState(s));
+  } catch {
+    return null;
+  }
+  if (!d) return null;
+  if (d.kind === 'settings') return 'The game settings have changed';
+  if (d.kind === 'players') return 'The players have changed';
+  return `Move ${d.index + 1} (${s.players[s.history[d.index].player].name}’s turn) has changed`;
 }
 
 function gameView(state: GameState, mode: GameView['mode'], newer: SavedGame | null = null): GameView {
@@ -107,6 +125,7 @@ function gameView(state: GameState, mode: GameView['mode'], newer: SavedGame | n
     mode,
     recapOpen: true,
     newer,
+    changed: null,
     chart: 'worth',
   };
 }
@@ -387,9 +406,24 @@ function renderGame(v: GameView): string {
   else if (v.mode === 'handoff') status = `Up next: ${esc(cur.name)}`;
   else status = `${esc(cur.name)}’s turn`;
 
-  const above = s.phase === 'over' ? renderOver(v) : v.mode === 'handoff' ? renderHandoff(v) : '';
+  const above = v.changed
+    ? ''
+    : s.phase === 'over'
+      ? renderOver(v)
+      : v.mode === 'handoff'
+        ? renderHandoff(v)
+        : '';
   const below =
-    s.phase === 'over' || v.mode !== 'play' ? '' : s.phase === 'place' ? renderPlace(v) : renderBuy(v);
+    v.changed || s.phase === 'over' || v.mode !== 'play' ? '' : s.phase === 'place' ? renderPlace(v) : renderBuy(v);
+  const changed = v.changed
+    ? `<div class="banner">
+        <span><b>⚠ This game doesn’t match the copy saved on this device.</b>
+        ${esc(v.changed.what)} since this device last saw this game. Someone may have edited the link,
+        or played on from an older one.</span>
+        <a class="btn" href="#${esc(v.changed.saved.hash)}">Open my saved copy</a>
+        <button class="link" data-action="accept-changed">Continue with this link</button>
+      </div>`
+    : '';
   const newer = v.newer
     ? `<div class="banner">
         This device has a later version of this game (move ${v.newer.moveNumber + 1} vs ${s.moveNumber + 1}).
@@ -400,6 +434,7 @@ function renderGame(v: GameView): string {
   return `
   ${topBar(moveText)}
   <main class="screen game">
+    ${changed}
     ${newer}
     <h2 class="status">${status}</h2>
     ${s.phase === 'place' && (v.mode === 'play' || s.players.some((p) => p.cpu)) ? renderRecap(v) : ''}
@@ -846,6 +881,11 @@ async function onClick(e: MouseEvent): Promise<void> {
       break;
     case 'dismiss-newer':
       v.newer = null;
+      runCpu(v, null);
+      break;
+    case 'accept-changed':
+      v.changed = null;
+      saveGame(s);
       runCpu(v, null);
       break;
     case 'select':
