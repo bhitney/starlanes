@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeSpec, decodeState, encodeState, CodecError } from '../src/engine/codec';
+import { decodeSpec, decodeState, encodeSpec, encodeState, findDivergence, CodecError } from '../src/engine/codec';
 import { makeConfig } from '../src/engine/config';
 import { playCpuTurn } from '../src/engine/ai';
 import { finishTurn, newGame, placeTile, RuleError, type GameState } from '../src/engine/game';
@@ -192,5 +192,33 @@ describe('game links', () => {
     const tampered = link.split('.').slice(0, 4).join('.') + '.' + turns.join('-');
     expect(() => decodeState(tampered)).toThrow(RuleError);
     expect(() => decodeState(tampered)).toThrow(/Invalid move 4/);
+  });
+});
+
+describe('spotting changed history', () => {
+  const spec = (s: GameState) => decodeSpec(encodeState(s));
+
+  it('accepts a link that simply continues, or lags behind, the saved game', () => {
+    const early = spec(playSome(6));
+    const later = spec(playSome(12));
+    expect(findDivergence(early, later)).toBeNull();
+    expect(findDivergence(later, early)).toBeNull();
+    expect(findDivergence(later, decodeSpec(encodeSpec(later)))).toBeNull();
+  });
+
+  it('points at the first past move that was rewritten', () => {
+    const saved = spec(playSome(8));
+    const edited = spec(playSome(12));
+    edited.turns[5] = { ...edited.turns[5], buys: edited.turns[5].buys.map(() => 0) };
+    expect(saved.turns[5].buys.some((q) => q !== 0)).toBe(true);
+    expect(findDivergence(saved, edited)).toEqual({ kind: 'move', index: 5 });
+  });
+
+  it('notices changed settings or players', () => {
+    const saved = spec(playSome(8));
+    const shorter = { ...saved, config: makeConfig('expanded', 60) };
+    expect(findDivergence(saved, shorter)).toEqual({ kind: 'settings' });
+    const asCpu = { ...saved, cpu: [null, 'normal' as const, null] };
+    expect(findDivergence(saved, asCpu)).toEqual({ kind: 'players' });
   });
 });

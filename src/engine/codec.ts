@@ -144,6 +144,21 @@ export function specFromState(state: GameState): GameSpec {
   return spec;
 }
 
+/** The first way two links for the same game disagree, if one isn't simply further along than the other. */
+export type Divergence = { kind: 'settings' } | { kind: 'players' } | { kind: 'move'; index: number };
+
+export function findDivergence(a: GameSpec, b: GameSpec): Divergence | null {
+  const [va, ca, sa, na] = encodeSpec({ ...a, turns: [] }).split('.');
+  const [vb, cb, sb, nb] = encodeSpec({ ...b, turns: [] }).split('.');
+  if (va !== vb || ca !== cb || sa !== sb) return { kind: 'settings' };
+  if (na !== nb) return { kind: 'players' };
+  const shared = Math.min(a.turns.length, b.turns.length);
+  for (let i = 0; i < shared; i++) {
+    if (encodeTurn(a.turns[i]) !== encodeTurn(b.turns[i])) return { kind: 'move', index: i };
+  }
+  return null;
+}
+
 export function encodeState(state: GameState): string {
   return encodeSpec(specFromState(state));
 }

@@ -64,6 +64,10 @@ and so arrives at exactly the same game. Each random choice (the map, who goes f
 offered squares) gets its own number stream from the seed plus its purpose. Reloading a link can
 therefore never re-roll a turn's choices.
 
+Each browser also keeps the last copy of every game it has seen. If a link rewrites moves you already
+saw, or changes the setup or players, the game shows a warning first (`codec.findDivergence`). You
+can then open your saved copy or carry on with the link.
+
 ```mermaid
 flowchart LR
   L[Link] -->|codec.decodeState| R[replay all moves]
