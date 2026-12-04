@@ -233,9 +233,9 @@ function renderHome(): string {
       Each turn: <b>place a tile</b> on one of up to 5 offered squares, <b>collect 5% dividends</b> on your shares, then <b>buy shares</b>.</p>
       <ul>
         <li>Next to a star <span class="glyph star">*</span> or outpost <span class="glyph">+</span>: you <b>found a company</b> and get 5 free shares.
-          It starts at $100 a share, plus $500 per adjacent star and $100 per outpost absorbed.</li>
+          It starts at $100 a share, plus $500 per adjacent star and $100 per outpost absorbed (stars beside that outpost count too).</li>
         <li>Alone in empty space: it becomes an <b>outpost</b>.</li>
-        <li>Next to a company: it <b>grows</b>, adding $100 a share, plus $500 per adjacent star and $100 per outpost absorbed.</li>
+        adding $100 a share, plus $500 per adjacent star and $100 per outpost absorbed (stars beside that outpost count too).</li>
         <li>Between companies: a <b>merger</b>. The biggest survives and adds the absorbed company’s price to its own.
           Holders of the absorbed company share a cash bonus of 10× its price, and their shares convert <b>2-for-1</b>.</li>
         <li>At $3,000 a share, a company <b>splits</b>: the price halves and everyone’s shares double.</li>

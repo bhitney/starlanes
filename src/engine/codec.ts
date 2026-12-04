@@ -14,9 +14,11 @@ import { replay, type CpuLevel, type GameState, type TurnInput } from './game';
  *    |  └ preset code + game length, then "o" if players go in listed order (no suffix = random first player),
  *    |    then "s" if selling is allowed, "h" if the black hole variant is on, "x" if short selling is on
  *    |    and "v" if High Volatility is on (needs "h"; links without it replay with it off)
- *    └ format version. Version 1 links predate the $100-per-tile price rule and replay without it.
+ *    └ format version. Version 1 links predate the $100-per-tile price rule and replay without it;
+ *      version 2 links predate star accounting (stars beside absorbed outposts, collapsing and re-forming stars).
  */
-export const FORMAT_VERSION = '2';
+export const FORMAT_VERSION = '3';
+const PRE_STAR_VERSION = '2';
 const LEGACY_VERSION = '1';
 const SKIP = 'zz';
 const COMPANY_CODES = 'abcdefghij';
@@ -79,7 +81,7 @@ export function encodeSpec(spec: GameSpec): string {
   if (legacy && spec.config.blackHole) throw new CodecError('Legacy games cannot have a black hole');
   if (legacy && spec.cpu?.some(Boolean)) throw new CodecError('Legacy games cannot have computer players');
   return [
-    legacy ? LEGACY_VERSION : FORMAT_VERSION,
+    legacy ? LEGACY_VERSION : spec.config.starAccounting ? FORMAT_VERSION : PRE_STAR_VERSION,
     preset.code +
       spec.config.totalMoves +
       (spec.config.randomStart ? '' : 'o') +
@@ -99,7 +101,9 @@ export function decodeSpec(fragment: string): GameSpec {
   if (parts.length !== 5) throw new CodecError('Not a Star Lanes game link');
   const [version, configCode, seed, namesPart, turnsPart] = parts;
   const legacy = version === LEGACY_VERSION;
-  if (version !== FORMAT_VERSION && !legacy) throw new CodecError(`Unsupported link version ${version}`);
+  if (version !== FORMAT_VERSION && version !== PRE_STAR_VERSION && !legacy) {
+    throw new CodecError(`Unsupported link version ${version}`);
+  }
   const cm = (legacy ? /^([a-z])(\d+)(o?)()()()()$/ : /^([a-z])(\d+)(o?)(s?)(h?)(x?)(v?)$/).exec(configCode);
   const preset = cm && (Object.keys(PRESETS) as PresetId[]).find((id) => PRESETS[id].code === cm[1]);
   if (!cm || !preset) throw new CodecError('Unknown game type');
@@ -112,6 +116,7 @@ export function decodeSpec(fragment: string): GameSpec {
       allowShorting: cm[6] === 'x',
       highVolatility: cm[7] === 'v',
       legacyPricing: legacy,
+      legacyStars: version === PRE_STAR_VERSION,
     });
   } catch (e) {
     throw new CodecError((e as Error).message);

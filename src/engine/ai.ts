@@ -81,7 +81,10 @@ function outlook(state: GameState, company: number, ctx: Context): number {
     gain += config.tileBonus;
     for (const n of neighbors(config, f)) {
       if (board[n] === STAR) gain += config.starBonus;
-      else if (board[n] === OUTPOST) gain += config.outpostBonus;
+      else if (board[n] === OUTPOST) {
+        gain += config.outpostBonus;
+        for (const m of neighbors(config, n)) if (board[m] === STAR) gain += config.starBonus;
+      }
     }
   }
   const avgGain = frontier.size ? gain / frontier.size : 0;

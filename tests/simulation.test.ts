@@ -6,11 +6,25 @@ import {
   applyPlace,
   BLACK_HOLE,
   maxAffordable,
+  neighbors,
   newGame,
   standings,
+  STAR,
   tileCompany,
+  type GameState,
 } from '../src/engine/game';
 import { mulberry32 } from '../src/engine/rng';
+
+/** Per company: how many (company square, star) adjacencies there are; each is worth $500. */
+function starEdges(s: GameState): number[] {
+  const edges = new Array(s.config.companyCount).fill(0);
+  s.board.forEach((v, i) => {
+    const c = tileCompany(v);
+    if (c < 0) return;
+    for (const n of neighbors(s.config, i)) if (s.board[n] === STAR) edges[c]++;
+  });
+  return edges;
+}
 
 /** Plays whole games with a simple random-greedy bot and checks invariants after every turn. */
 function simulate(preset: PresetId, length: number, games: number, options: ConfigOptions = {}) {
@@ -20,6 +34,7 @@ function simulate(preset: PresetId, length: number, games: number, options: Conf
     const s = newGame(makeConfig(preset, length, options), `sim${g}`, ['A', 'B', 'C']);
     while (s.phase !== 'over') {
       const cell = s.candidates.length ? s.candidates[Math.floor(rng() * s.candidates.length)] : null;
+      const before = { sizes: s.companies.map((c) => c.size), prices: s.companies.map((c) => c.price), edges: starEdges(s) };
       applyPlace(s, cell);
       for (const e of s.pendingEvents) {
         if (e.type === 'form') stats.formed++;
@@ -37,6 +52,22 @@ function simulate(preset: PresetId, length: number, games: number, options: Conf
       for (const e of s.history[s.history.length - 1].events) {
         if (e.type === 'hole') stats.drifts++;
         if (e.type === 'bankrupt') stats.bankrupt++;
+      }
+
+      // Star value: on turns with no merge/split/form/bankruptcy, price moves by $100 a square and $500 a star edge.
+      const turnEvents = [...s.history[s.history.length - 1].events];
+      const simple = !turnEvents.some((e) => ['merge', 'split', 'form', 'bankrupt'].includes(e.type));
+      if (simple) {
+        const after = starEdges(s);
+        s.companies.forEach((c, i) => {
+          if (before.sizes[i] === 0 || c.size === 0) return;
+          if (c.price === s.config.startPrice || before.prices[i] === s.config.startPrice) return;
+          const expected =
+            before.prices[i] +
+            s.config.tileBonus * (c.size - before.sizes[i]) +
+            s.config.starBonus * (after[i] - before.edges[i]);
+          expect(c.price).toBe(expected);
+        });
       }
 
       // Invariants: board sizes match company sizes, nothing negative.

@@ -256,9 +256,31 @@ function absorb(state: GameState, cell: number, company: number): { stars: numbe
       co.size += 1;
       co.price += state.config.outpostBonus;
       outposts++;
+      if (state.config.starAccounting) {
+        for (const m of neighbors(state.config, n)) {
+          if (state.board[m] === STAR) co.price += state.config.starBonus;
+        }
+      }
     }
   }
   return { stars, outposts };
+}
+
+/** Company squares bordering `cell`, one entry per bordering square (so a company can appear more than once). */
+function bordering(state: GameState, cell: number): number[] {
+  return neighbors(state.config, cell)
+    .map((n) => tileCompany(state.board[n]))
+    .filter((c) => c >= 0);
+}
+
+/** A star appeared (+) or disappeared (-) at `cell`: adjust every bordering company by $500 per bordering square. */
+function starChanged(state: GameState, cell: number, sign: 1 | -1, events: GameEvent[]): void {
+  if (!state.config.starAccounting) return;
+  for (const c of bordering(state, cell)) {
+    const co = state.companies[c];
+    co.price = Math.max(state.config.startPrice, co.price + sign * state.config.starBonus);
+  }
+  for (const c of new Set(bordering(state, cell))) checkSplit(state, c, events);
 }
 
 function checkSplit(state: GameState, company: number, events: GameEvent[]): void {
@@ -406,10 +428,17 @@ function driftHole(state: GameState, moveNumber: number, events: GameEvent[]): v
   state.hole = to;
   const swallowed = company >= 0 ? 'company' : value === STAR ? 'star' : value === OUTPOST ? 'outpost' : 'nothing';
   events.push({ type: 'hole', from, to, swallowed, company });
+  if (value === STAR) {
+    starChanged(state, to, -1, events);
+    return;
+  }
   if (company < 0) return;
   const co = state.companies[company];
   co.size -= 1;
-  co.price = Math.max(state.config.startPrice, co.price - state.config.tileBonus);
+  const starsLost = state.config.starAccounting
+    ? neighbors(state.config, to).filter((n) => state.board[n] === STAR).length
+    : 0;
+  co.price = Math.max(state.config.startPrice, co.price - state.config.tileBonus - starsLost * state.config.starBonus);
   if (co.size >= state.config.holeMinSize) return;
   const lost = state.players.map((p) => p.shares[company]);
   for (const p of state.players) p.shares[company] = 0;
@@ -438,6 +467,7 @@ export function roundHole(state: GameState, moveNumber: number, events: GameEven
       state.board[cell] = STAR;
       state.hole = null;
       events.push({ type: 'collapse', cell });
+      starChanged(state, cell, 1, events);
       return;
     }
     driftHole(state, moveNumber, events);
@@ -454,6 +484,7 @@ export function roundHole(state: GameState, moveNumber: number, events: GameEven
   state.board[cell] = BLACK_HOLE;
   state.hole = cell;
   events.push({ type: 'reform', cell });
+  starChanged(state, cell, -1, events);
 }
 
 /** Mutating end-of-turn trading; use `finishTurn` for an immutable update. Sales settle before purchases. */

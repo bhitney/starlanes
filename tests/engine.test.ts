@@ -329,13 +329,78 @@ describe('black hole variant', () => {
   });
 
   it('replays a plain black hole game exactly as before high volatility existed', () => {
-    let s = newGame(makeConfig('classic', 48, { blackHole: true, allowSelling: true }), 'drift', ['A', 'B', 'C']);
+    let s = newGame(
+      makeConfig('classic', 48, { blackHole: true, allowSelling: true, legacyStars: true }),
+      'drift',
+      ['A', 'B', 'C'],
+    );
     while (s.phase !== 'over') s = finishTurn(placeTile(s, s.candidates[0] ?? null), []);
     const drifts = s.history.flatMap((h) => h.events).flatMap((e) => (e.type === 'hole' ? [[e.from, e.to]] : []));
     expect(drifts).toEqual([[78, 77], [77, 76]]);
     expect(s.hole).toBe(76);
     expect(hashString(s.board.join(','))).toBe(2695464534);
     expect(hashString(encodeState(s))).toBe(3283375800);
+  });
+
+  describe('star value', () => {
+    function volatile(s: GameState, collapse: number, reform: number): GameState {
+      s.config.highVolatility = true;
+      s.config.holeCollapseChance = collapse;
+      s.config.holeReformChance = reform;
+      return s;
+    }
+    function holeless(reform: number): GameState {
+      const s = volatile(blankGame('classic', 2, { blackHole: true }), 0, reform);
+      s.hole = null;
+      s.board.forEach((v, i) => {
+        if (v === BLACK_HOLE) s.board[i] = EMPTY;
+      });
+      return s;
+    }
+
+    it('counts stars beside an outpost the new company absorbs', () => {
+      const s = blankGame('classic', 2);
+      s.board[sq(s, '1C')] = STAR;
+      s.board[sq(s, '2D')] = OUTPOST;
+      s.board[sq(s, '2E')] = STAR;
+      offer(s, sq(s, '2C'));
+      applyPlace(s, sq(s, '2C'));
+      expect(s.companies[0]).toMatchObject({ size: 2, price: 100 + 500 + 100 + 500 });
+    });
+
+    it('adds star value to bordering companies when the hole collapses', () => {
+      const s = volatile(setup(0, ['1B', '2A'], '1A'), 1, 1);
+      endRound(s);
+      expect(s.companies[0].price).toBe(500 + 2 * 500);
+    });
+
+    it('removes star value when a star becomes a hole', () => {
+      const s = holeless(1);
+      s.board[sq(s, '5E')] = STAR;
+      s.board[sq(s, '5D')] = s.board[sq(s, '5F')] = companyTile(0);
+      s.companies[0].size = 2;
+      s.companies[0].price = 1500;
+      endRound(s);
+      expect(s.hole).toBe(sq(s, '5E'));
+      expect(s.companies[0].price).toBe(500);
+    });
+
+    it('removes star value when the hole swallows a star', () => {
+      const s = setup(0, ['2B'], '1A', 1100);
+      s.board[sq(s, '1B')] = STAR;
+      s.board[sq(s, '2A')] = STAR;
+      endRound(s);
+      expect(s.companies[0].price).toBe(600);
+    });
+
+    it('removes the star value of a company square the hole swallows', () => {
+      const s = setup(0, ['1B', '2A', '2B', '3B'], '1A', 1900);
+      s.board[sq(s, '3A')] = STAR;
+      endRound(s);
+      const [hole] = s.history[0].events.filter((e) => e.type === 'hole');
+      const lostStars = hole.type === 'hole' && hole.to === sq(s, '2A') ? 1 : 0;
+      expect(s.companies[0].price).toBe(1900 - 100 - 500 * lostStars);
+    });
   });
 
   describe('high volatility', () => {

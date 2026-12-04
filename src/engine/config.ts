@@ -31,6 +31,11 @@ export interface GameConfig {
    * Total short value is capped at net worth whenever a short is opened or added to.
    */
   allowShorting: boolean;
+  /**
+   * Stars always count toward price: stars beside outposts a company absorbs, and stars that appear or disappear
+   * beside a company. Off only when replaying version 1 and 2 links, which predate the fix.
+   */
+  starAccounting: boolean;
   /** Variant: one black hole drifts around the map, swallowing whatever it moves onto. */
   blackHole: boolean;
   /** Variant (needs the black hole): faster hole, which can collapse into a star and re-form from one. */
@@ -55,6 +60,8 @@ export interface ConfigOptions {
   highVolatility?: boolean;
   /** Links from before the per-tile price fix replay without it. */
   legacyPricing?: boolean;
+  /** Links from before star accounting was fixed replay without it. */
+  legacyStars?: boolean;
 }
 
 export interface CompanyInfo {
@@ -152,6 +159,7 @@ export function makeConfig(preset: PresetId, totalMoves?: number, options: Confi
     allowShorting = false,
     highVolatility = false,
     legacyPricing = false,
+    legacyStars = false,
   } = options;
   const p = PRESETS[preset];
   if (!p) throw new Error(`Unknown preset: ${preset}`);
@@ -185,6 +193,7 @@ export function makeConfig(preset: PresetId, totalMoves?: number, options: Confi
     mergerBonusMultiple: 10,
     randomStart,
     tileBonus: legacyPricing ? 0 : 100,
+    starAccounting: !legacyPricing && !legacyStars,
     allowSelling,
     allowShorting,
     blackHole,

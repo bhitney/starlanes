@@ -20,7 +20,7 @@ describe('game links', () => {
   it('round-trips a game, including awkward player names', () => {
     const s = playSome(20);
     const link = encodeState(s);
-    expect(link).toMatch(/^2\.e84\.k3x9q2ab\./);
+    expect(link).toMatch(/^3\.e84\.k3x9q2ab\./);
     expect(link).not.toMatch(/[^A-Za-z0-9.~%-]/);
     const back = decodeState('#' + link);
     expect(back.players.map((p) => p.name)).toEqual(['Ann', 'Bob.~-é', 'Zoë']);
@@ -34,7 +34,7 @@ describe('game links', () => {
     expect([s.config.rows, s.config.cols, s.config.holeMoveChance]).toEqual([20, 16, 0.3]);
     while (s.phase !== 'over') s = playCpuTurn(s);
     const link = encodeState(s);
-    expect(link).toMatch(/^2\.u120h\.huge1\./);
+    expect(link).toMatch(/^3\.u120h\.huge1\./);
     const back = decodeState('#' + link);
     expect(back.board).toEqual(s.board);
     expect(back.players).toEqual(s.players);
@@ -42,8 +42,16 @@ describe('game links', () => {
 
   it('encodes a new game with an empty move list', () => {
     const s = newGame(makeConfig('classic'), 'abc', ['A', 'B']);
-    expect(encodeState(s)).toBe('2.c48.abc.A~B.');
+    expect(encodeState(s)).toBe('3.c48.abc.A~B.');
     expect(decodeState(encodeState(s)).moveNumber).toBe(0);
+  });
+
+  it('reads version 2 links without star accounting and writes them back as version 2', () => {
+    const old = decodeState('2.c48.abc.A~B.');
+    expect(old.config.starAccounting).toBe(false);
+    expect(encodeState(old)).toBe('2.c48.abc.A~B.');
+    expect(decodeState('3.c48.abc.A~B.').config.starAccounting).toBe(true);
+    expect(decodeState('1.c48.abc.A~B.').config.starAccounting).toBe(false);
   });
 
   it('lets player 1 start, and keeps that choice in the link', () => {
@@ -53,7 +61,7 @@ describe('game links', () => {
     const s = newGame(makeConfig('classic', 48, { randomStart: false }), seed, names);
     expect(s.firstPlayer).toBe(0);
     expect(s.currentPlayer).toBe(0);
-    expect(encodeState(s)).toBe(`2.c48o.${seed}.A~B~C~D.`);
+    expect(encodeState(s)).toBe(`3.c48o.${seed}.A~B~C~D.`);
     const back = decodeState(encodeState(s));
     expect(back.config.randomStart).toBe(false);
     expect(back.firstPlayer).toBe(0);
@@ -93,7 +101,7 @@ describe('game links', () => {
     }
     expect(sold).toBe(true);
     const link = encodeState(s);
-    expect(link).toMatch(/^2\.c48s\./);
+    expect(link).toMatch(/^3\.c48s\./);
     expect(link).toMatch(/-[0-9a-z]{2}[k-t]1(-|$)/);
     const back = decodeState(link);
     expect(back.config.allowSelling).toBe(true);
@@ -107,7 +115,7 @@ describe('game links', () => {
     while (s.phase !== 'over') s = finishTurn(placeTile(s, s.candidates[0] ?? null), []);
     expect(s.history.some((h) => h.events.some((e) => e.type === 'hole'))).toBe(true);
     const link = encodeState(s);
-    expect(link).toMatch(/^2\.c48sh\./);
+    expect(link).toMatch(/^3\.c48sh\./);
     const back = decodeState(link);
     expect(back.config.blackHole).toBe(true);
     expect(back.hole).toBe(s.hole);
@@ -127,7 +135,7 @@ describe('game links', () => {
     }
     expect(shorted).toBe(true);
     const link = encodeState(s);
-    expect(link).toMatch(/^2\.c48shx\./);
+    expect(link).toMatch(/^3\.c48shx\./);
     const back = decodeState(link);
     expect(back.config.allowShorting).toBe(true);
     expect(back.players).toEqual(s.players);
@@ -144,7 +152,7 @@ describe('game links', () => {
     expect(events).toContain('collapse');
     expect(events).toContain('reform');
     const link = encodeState(s);
-    expect(link).toMatch(/^2\.c48hv\./);
+    expect(link).toMatch(/^3\.c48hv\./);
     const back = decodeState(link);
     expect(back.config.highVolatility).toBe(true);
     expect(back.hole).toBe(s.hole);
@@ -158,7 +166,7 @@ describe('game links', () => {
   it('marks computer players with a name prefix, and leaves human names alone', () => {
     const s = newGame(makeConfig('classic'), 'abc', ['Ann', 'Vega', '$*Bob!', 'Rigel'], [null, 'normal', null, 'easy']);
     const link = encodeState(s);
-    expect(link).toBe('2.c48.abc.Ann~$Vega~%24%2ABob%21~!Rigel.');
+    expect(link).toBe('3.c48.abc.Ann~$Vega~%24%2ABob%21~!Rigel.');
     const back = decodeState(link);
     expect(back.players.map((p) => p.name)).toEqual(['Ann', 'Vega', '$*Bob!', 'Rigel']);
     expect(back.players.map((p) => p.cpu ?? null)).toEqual([null, 'normal', null, 'easy']);
@@ -194,7 +202,7 @@ describe('game links', () => {
 
   it('rejects malformed links', () => {
     expect(() => decodeSpec('hello')).toThrow(CodecError);
-    expect(() => decodeSpec('3.c48.abc.A~B.')).toThrow(CodecError);
+    expect(() => decodeSpec('4.c48.abc.A~B.')).toThrow(CodecError);
     expect(() => decodeSpec('1.x48.abc.A~B.')).toThrow(CodecError);
     expect(() => decodeSpec('1.c50.abc.A~B.')).toThrow(CodecError);
     expect(() => decodeSpec('1.c48.abc.A~B.4f!')).toThrow(CodecError);
