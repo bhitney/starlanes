@@ -9,6 +9,7 @@ import {
   OUTPOST,
   placeTile,
   purchaseCost,
+  replay,
   sharePrice,
   STAR,
   standings,
@@ -57,6 +58,10 @@ interface GameView {
   changed: { saved: SavedGame; what: string } | null;
   /** Which history chart the final screen shows. */
   chart: ChartKind;
+  /** Final screen: number of moves shown by the move browser. */
+  at: number;
+  /** Final screen: move browser is stepping forward automatically. */
+  playing: boolean;
 }
 
 type ChartKind = 'worth' | 'cap' | 'price';
@@ -83,6 +88,7 @@ export function start(el: HTMLElement): void {
 
 function route(): void {
   clearTimeout(cpuTimer);
+  clearTimeout(replayTimer);
   const hash = location.hash.slice(1);
   if (!hash) {
     view = { name: 'home' };
@@ -129,7 +135,39 @@ function gameView(state: GameState, mode: GameView['mode'], newer: SavedGame | n
     newer,
     changed: null,
     chart: 'worth',
+    at: state.history.length,
+    playing: false,
   };
+}
+
+const REPLAY_DELAY = 1000;
+let replayTimer = 0;
+
+/** Board and market as they stood after `v.at` moves (final screen only). */
+function shownState(v: GameView): GameState {
+  const s = v.state;
+  if (s.phase !== 'over' || v.at >= s.history.length) return s;
+  const r = replay(
+    s.config,
+    s.seed,
+    s.players.map((p) => p.name),
+    s.history.slice(0, v.at),
+    s.players.map((p) => p.cpu),
+  );
+  // Not a live turn: no candidate squares or "current player" highlight.
+  return { ...r, phase: 'over', candidates: [] };
+}
+
+function stepReplay(v: GameView): void {
+  clearTimeout(replayTimer);
+  if (!v.playing) return;
+  replayTimer = window.setTimeout(() => {
+    if (view !== v || !v.playing) return;
+    v.at = Math.min(v.state.history.length, v.at + 1);
+    if (v.at >= v.state.history.length) v.playing = false;
+    stepReplay(v);
+    render();
+  }, REPLAY_DELAY);
 }
 
 /**
@@ -159,6 +197,7 @@ function runCpu(v: GameView, by: number | null): void {
 
 function goHome(): void {
   clearTimeout(cpuTimer);
+  clearTimeout(replayTimer);
   history.pushState(null, '', location.pathname + location.search);
   view = { name: 'home' };
   render(true);
@@ -418,6 +457,7 @@ function renderError(detail: string): string {
 function renderGame(v: GameView): string {
   const s = v.state;
   const cur = s.players[s.currentPlayer];
+  const shown = shownState(v);
   const moveText =
     s.phase === 'over' ? 'Final' : `Move ${s.moveNumber + 1}/${s.config.totalMoves}`;
   let status: string;
@@ -459,9 +499,9 @@ function renderGame(v: GameView): string {
     <h2 class="status">${status}</h2>
     ${s.phase === 'place' && (v.mode === 'play' || s.players.some((p) => p.cpu)) ? renderRecap(v) : ''}
     ${above}
-    ${renderBoard(v)}
+    ${renderBoard(v, shown)}
     ${below}
-    ${renderMarket(s)}
+    ${renderMarket(shown)}
   </main>`;
 }
 
@@ -477,8 +517,7 @@ function renderRecap(v: GameView): string {
   </details>`;
 }
 
-function renderBoard(v: GameView): string {
-  const s = v.state;
+function renderBoard(v: GameView, s: GameState = v.state): string {
   const { rows, cols } = s.config;
   const choosing = s.phase === 'place' && v.mode === 'play';
   const last = s.phase === 'buy' ? s.pendingCell : (s.history.at(-1)?.cell ?? null);
@@ -665,12 +704,43 @@ function renderOver(v: GameView): string {
         <b>${esc(r.name)}</b><span class="worth">${money(r.worth)}</span></li>`,
     )
     .join('');
+  const chart = historyChart(v);
   return `<section class="panel over">
     <ol class="standings">${rows}</ol>
-    ${historyChart(v)}
+  </section>
+  <section class="panel over">
     <h3>Share the results</h3>
     ${shareButtons(s)}
     <button class="btn big" data-action="rematch">Rematch</button>
+  </section>
+  ${chart ? `<section class="panel over">${chart}</section>` : ''}
+  ${renderBrowser(v)}`;
+}
+
+function renderBrowser(v: GameView): string {
+  const s = v.state;
+  const total = s.history.length;
+  if (!total) return '';
+  const at = v.at;
+  const rec = at > 0 ? s.history[at - 1] : null;
+  const note = rec
+    ? `Move ${at}: ${describeTurn(s, rec)}`
+    : 'Start of the game';
+  const btn = (action: string, label: string, text: string, off: boolean): string =>
+    `<button class="btn small" data-action="${action}" aria-label="${label}" title="${label}" ${off ? 'disabled' : ''}>${text}</button>`;
+  return `<section class="panel over browser">
+    <h3>Replay the game</h3>
+    <div class="browser-controls">
+      ${btn('rp-first', 'Back to start', '⏮', at === 0)}
+      ${btn('rp-back10', 'Back 10 moves', '−10', at === 0)}
+      ${btn('rp-back', 'Back one move', '◀', at === 0)}
+      ${btn('rp-play', v.playing ? 'Pause' : 'Auto-play', v.playing ? '⏸' : '▶', false)}
+      ${btn('rp-fwd', 'Forward one move', '▶|', at === total)}
+      ${btn('rp-fwd10', 'Forward 10 moves', '+10', at === total)}
+      ${btn('rp-last', 'Jump to final', '⏭', at === total)}
+    </div>
+    <p class="browser-pos">Move ${at} of ${total}</p>
+    <p class="browser-note muted">${note}</p>
   </section>`;
 }
 
@@ -722,12 +792,12 @@ function historyChart(v: GameView): string {
   return `<figure class="history-chart">
     <div class="chart-tabs">${tabs}</div>
     <figcaption>${tab.caption}</figcaption>
-    ${series.length ? lineChart(series, s.history.length, `${tab.label} after every move`) : '<p class="muted">No companies were formed.</p>'}
+    ${series.length ? lineChart(series, s.history.length, `${tab.label} after every move`, v.at) : '<p class="muted">No companies were formed.</p>'}
     <div class="legend">${legend}</div>
   </figure>`;
 }
 
-function lineChart(series: ChartSeries[], moves: number, label: string): string {
+function lineChart(series: ChartSeries[], moves: number, label: string, cursor?: number): string {
   const [W, H, left, right, top, bottom] = [360, 190, 40, 8, 8, 18];
   const raw = Math.max(1, ...series.flatMap((sr) => sr.points.filter((p): p is number => p !== null))) / 4;
   const pow = 10 ** Math.floor(Math.log10(raw));
@@ -768,7 +838,11 @@ function lineChart(series: ChartSeries[], moves: number, label: string): string 
       return paths + marks;
     })
     .join('');
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${grid}${xlabs}${lines}</svg>`;
+  const marker =
+    cursor === undefined
+      ? ''
+      : `<line x1="${x(cursor)}" x2="${x(cursor)}" y1="${top}" y2="${H - bottom}" class="cursor"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${grid}${xlabs}${lines}${marker}</svg>`;
 }
 
 /** Current trading price, flagged when the black hole has halved it. */
@@ -902,6 +976,24 @@ async function onClick(e: MouseEvent): Promise<void> {
       break;
     case 'chart':
       v.chart = target.dataset.kind as ChartKind;
+      break;
+    case 'rp-first':
+    case 'rp-back10':
+    case 'rp-back':
+    case 'rp-fwd':
+    case 'rp-fwd10':
+    case 'rp-last': {
+      const n = s.history.length;
+      const d = { 'rp-first': -n, 'rp-back10': -10, 'rp-back': -1, 'rp-fwd': 1, 'rp-fwd10': 10, 'rp-last': n }[action];
+      v.at = Math.max(0, Math.min(n, v.at + d));
+      v.playing = false;
+      stepReplay(v);
+      break;
+    }
+    case 'rp-play':
+      v.playing = !v.playing;
+      if (v.playing && v.at >= s.history.length) v.at = 0;
+      stepReplay(v);
       break;
     case 'dismiss-newer':
       v.newer = null;

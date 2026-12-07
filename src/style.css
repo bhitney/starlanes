@@ -665,6 +665,33 @@ select:focus,
   stroke-width: 1.5;
 }
 
+.history-chart .cursor {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.browser {
+  margin: 0.5rem 0;
+  text-align: center;
+}
+
+.browser-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  justify-content: center;
+}
+
+.browser-pos {
+  margin: 0.5rem 0 0;
+  font-weight: 600;
+}
+
+.browser-note {
+  margin: 0.2rem 0 0;
+}
+
 .chart-tabs {
   display: flex;
   gap: 4px;
