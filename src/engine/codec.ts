@@ -8,7 +8,7 @@ import { replay, type CpuLevel, type GameState, type TurnInput } from './game';
  *    |  |     |        |       └ turns: 2-char base36 square ("zz" = no square), then trades:
  *    |  |     |        |         buys like "a3" (company A × 3), sells like "m4" (k–t = sell A–J; company C × 4)
  *    |  |     |        └ player names, "~" separated, percent-encoded; a leading raw "$" marks a
- *    |  |     |          Normal computer player and "!" an Easy one (names escape both, so they can't clash).
+ *    |  |     |          Aggressive computer player, "^" a Normal one and "!" an Easy one
  *    |  |     |          Older links used "*" for Normal, which email clients turn into italics.
  *    |  |     └ seed
  *    |  └ preset code + game length, then "o" if players go in listed order (no suffix = random first player),
@@ -36,9 +36,10 @@ export interface GameSpec {
   cpu?: (CpuLevel | null)[];
 }
 
-const CPU_MARKS: Record<CpuLevel, string> = { normal: '$', easy: '!' };
+/** "$" was the original Normal AI, now called Aggressive, so old links replay unchanged. */
+const CPU_MARKS: Record<CpuLevel, string> = { aggressive: '$', normal: '^', easy: '!' };
 /** Still read so links shared before the switch to "$" keep their computer players. */
-const OLD_CPU_MARKS: Record<string, CpuLevel> = { '*': 'normal' };
+const OLD_CPU_MARKS: Record<string, CpuLevel> = { '*': 'aggressive' };
 
 function encodeName(name: string): string {
   return encodeURIComponent(name).replace(

@@ -45,4 +45,4 @@ If every company slot is taken, squares that would found a new company aren't of
   you pay the 5% dividend and a split doubles your short. A merger closes it at the converted value (half the shares,
   rounded up, at the survivor's price, with no bonus); a bankruptcy closes it for free. Cash can go negative: you can
   still sell or short, but not buy.
-- **Computer players 🤖:** any seat can be Easy or Normal. They move automatically on whichever device has the game open.
+any seat can be Easy, Normal or Aggressive (Normal spreads its risk; Aggressive bets big and shorts hard).

@@ -40,6 +40,39 @@ const COVER_ABOVE = 0.75;
 /** Share of net worth the computer is willing to have out on short. */
 const SHORT_BUDGET = 0.5;
 
+/** How boldly a computer trades. Aggressive is the original all-in style; Normal spreads and limits risk. */
+interface Risk {
+  shortBelow: number;
+  coverAbove: number;
+  shortBudget: number;
+  sellBelow: number;
+  /** Most of net worth to hold in one company (Infinity = no cap). */
+  maxPosition: number;
+  /** Share of net worth kept back as cash. */
+  reserve: number;
+  /** Only buy companies expected to gain at least this much over their price. */
+  minRatio: number;
+}
+
+const AGGRESSIVE: Risk = {
+  shortBelow: SHORT_BELOW,
+  coverAbove: COVER_ABOVE,
+  shortBudget: SHORT_BUDGET,
+  sellBelow: 0.8,
+  maxPosition: Infinity,
+  reserve: 0,
+  minRatio: 0,
+};
+const CAUTIOUS: Risk = {
+  shortBelow: 0.3,
+  coverAbove: 0.9,
+  shortBudget: 0.1,
+  sellBelow: 0.7,
+  maxPosition: 0.4,
+  reserve: 0.1,
+  minRatio: 1,
+};
+
 interface Context {
   futureTurns: number;
   emptyCells: number;
@@ -173,21 +206,31 @@ export function chooseTrades(state: GameState, level: CpuLevel = 'normal'): numb
     return trades;
   }
 
+  const risk = level === 'aggressive' ? AGGRESSIVE : CAUTIOUS;
   let cash = player.cash;
   const ranked = [...active].sort((a, b) => ratio(b) - ratio(a));
   if (state.config.allowSelling && ctx.futureTurns > 0) {
     const top = ratio(ranked[0]);
     for (const i of active) {
-      if (player.shares[i] > 0 && ratio(i) < top * 0.8) {
+      if (player.shares[i] > 0 && ratio(i) < top * risk.sellBelow) {
         trades[i] = -player.shares[i];
         cash += player.shares[i] * sharePrice(state, i);
       }
     }
   }
-  if (state.config.allowShorting && ctx.futureTurns > 0) cash = tradeShorts(state, trades, cash, ratio);
+  cash = tradeShorts(state, trades, cash, ratio, risk);
+  const worth = Math.max(0, netWorth(state, state.currentPlayer));
+  cash -= Math.min(cash, risk.reserve * worth);
   for (const i of ranked) {
     if (trades[i] < 0 || player.shares[i] + trades[i] < 0) continue;
-    const qty = Math.max(0, Math.floor(cash / sharePrice(state, i)));
+    if (ratio(i) < risk.minRatio) continue;
+    const price = sharePrice(state, i);
+    let afford = cash;
+    if (risk.maxPosition !== Infinity) {
+      const held = Math.max(0, player.shares[i] + trades[i]) * price;
+      afford = Math.min(afford, Math.max(0, risk.maxPosition * worth - held));
+    }
+    const qty = Math.max(0, Math.floor(afford / price));
     trades[i] += qty;
     cash -= qty * sharePrice(state, i);
   }
@@ -204,22 +247,24 @@ function tradeShorts(
   trades: number[],
   cash: number,
   ratio: (i: number) => number,
+  risk: Risk,
 ): number {
   const player = state.players[state.currentPlayer];
   const active = state.companies.map((c, i) => (c.size > 0 ? i : -1)).filter((i) => i >= 0);
   const top = Math.max(...active.map(ratio));
   for (const i of active) {
-    if (player.shares[i] >= 0 || (ratio(i) < top * COVER_ABOVE && !mergerRisk(state, i))) continue;
+    if (player.shares[i] >= 0 || (ratio(i) < top * risk.coverAbove && !mergerRisk(state, i))) continue;
     const price = sharePrice(state, i);
     const qty = Math.max(0, Math.min(-player.shares[i], Math.floor(cash / price)));
     trades[i] += qty;
     cash -= qty * price;
   }
   const after = () => player.shares.map((n, j) => n + trades[j]);
-  let room = SHORT_BUDGET * netWorth(state, state.currentPlayer) - shortValue(state, after());
+  let room =
+    risk.shortBudget * Math.max(0, netWorth(state, state.currentPlayer)) - shortValue(state, after());
   const laggards = active
     .filter((i) => player.shares[i] + trades[i] <= 0 && trades[i] <= 0)
-    .filter((i) => ratio(i) < top * SHORT_BELOW && !mergerRisk(state, i))
+    .filter((i) => ratio(i) < top * risk.shortBelow && !mergerRisk(state, i))
     .sort((a, b) => ratio(a) - ratio(b));
   for (const i of laggards) {
     const price = sharePrice(state, i);

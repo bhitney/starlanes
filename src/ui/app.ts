@@ -312,7 +312,7 @@ function renderHome(): string {
       </ul>
       <h4>Computer players</h4>
       <p>Any seat can be a computer 🤖 — play solo against one to three, or add one to a texted game.
-      Computers move automatically on whichever device has the game open. <b>Easy</b> plays loosely; <b>Normal</b> plays to win.</p>
+      <b>Easy</b> plays loosely; <b>Normal</b> plays to win while spreading its risk; <b>Aggressive</b> plays to win and bets big.
       <h4>Playing by text</h4>
       <p>The whole game lives in the link. When you finish your turn, text the link to the next player.
       They play and text it on. Use the newest link each time — older links still work, but they rewind the game.</p>
@@ -353,7 +353,8 @@ function renderSetup(v: SetupView): string {
         <select data-cpu="${i}" aria-label="Player ${i + 1} is">
           <option value="" ${v.cpu[i] ? '' : 'selected'}>Human</option>
           <option value="easy" ${v.cpu[i] === 'easy' ? 'selected' : ''}>🤖 Easy</option>
-          <option value="normal" ${v.cpu[i] === 'normal' ? 'selected' : ''}>🤖 Normal</option>
+          🤖 Normal</option>
+                    <option value="aggressive" ${v.cpu[i] === 'aggressive' ? 'selected' : ''}>🤖 Aggressive</option>
         </select>
         ${v.names.length > 2 ? `<button class="link danger" data-action="remove-player" data-i="${i}" aria-label="Remove player">✕</button>` : ''}
       </div>`,

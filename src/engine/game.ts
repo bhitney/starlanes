@@ -17,7 +17,7 @@ export interface Company {
 }
 
 /** Computer player strength; human players have no level. */
-export type CpuLevel = 'easy' | 'normal';
+export type CpuLevel = 'easy' | 'normal' | 'aggressive';
 
 export interface Player {
   name: string;
