@@ -353,8 +353,8 @@ function renderSetup(v: SetupView): string {
         <select data-cpu="${i}" aria-label="Player ${i + 1} is">
           <option value="" ${v.cpu[i] ? '' : 'selected'}>Human</option>
           <option value="easy" ${v.cpu[i] === 'easy' ? 'selected' : ''}>🤖 Easy</option>
-          🤖 Normal</option>
-                    <option value="aggressive" ${v.cpu[i] === 'aggressive' ? 'selected' : ''}>🤖 Aggressive</option>
+          <option value="normal" ${v.cpu[i] === 'normal' ? 'selected' : ''}>🤖 Normal</option>
+          <option value="aggressive" ${v.cpu[i] === 'aggressive' ? 'selected' : ''}>🤖 Aggressive</option>
         </select>
         ${v.names.length > 2 ? `<button class="link danger" data-action="remove-player" data-i="${i}" aria-label="Remove player">✕</button>` : ''}
       </div>`,
