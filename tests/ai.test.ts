@@ -49,7 +49,7 @@ function winRate(level: CpuLevel, preset: PresetId, length: number, games: numbe
 describe('computer player', () => {
   it('only makes legal moves, with selling and the black hole on', () => {
     for (const preset of ['classic', 'expanded'] as PresetId[]) {
-      for (const level of ['easy', 'normal'] as CpuLevel[]) {
+      for (const level of ['easy', 'normal', 'aggressive'] as CpuLevel[]) {
         const config = makeConfig(preset, 48, { allowSelling: true, blackHole: true });
         let s = newGame(config, `legal-${preset}-${level}`, ['X', 'Y'], [level, level]);
         while (s.phase !== 'over') {
@@ -65,7 +65,7 @@ describe('computer player', () => {
   it('only makes legal moves with short selling on, and opens shorts', () => {
     let shorts = 0;
     for (const preset of ['classic', 'expanded'] as PresetId[]) {
-      for (const level of ['easy', 'normal'] as CpuLevel[]) {
+      for (const level of ['easy', 'normal', 'aggressive'] as CpuLevel[]) {
         const config = makeConfig(preset, 48, { allowSelling: true, blackHole: true, allowShorting: true });
         let s = newGame(config, `short-${preset}-${level}`, ['X', 'Y', 'Z'], [level, level, level]);
         while (s.phase !== 'over') {

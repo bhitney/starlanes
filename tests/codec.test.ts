@@ -127,7 +127,7 @@ describe('game links', () => {
 
   it('round-trips short selling as an "x" option, and needs selling and the black hole', () => {
     const config = makeConfig('classic', 48, { allowSelling: true, blackHole: true, allowShorting: true });
-    let s = newGame(config, 'shortseed', ['A', 'B'], ['normal', 'normal']);
+    let s = newGame(config, 'shortseed', ['A', 'B'], ['aggressive', 'aggressive']);
     let shorted = false;
     while (s.phase !== 'over') {
       s = playCpuTurn(s);
@@ -164,16 +164,15 @@ describe('game links', () => {
     expect(() => decodeSpec('2.c48vh.abc.A~B.')).toThrow(CodecError);
   });
   it('marks computer players with a name prefix, and leaves human names alone', () => {
-    [null, 'aggressive', null, 'easy']);
+    const s = newGame(makeConfig('classic'), 'abc', ['Ann', 'Vega', '$*Bob!', 'Rigel'], [null, 'aggressive', null, 'easy']);
     const link = encodeState(s);
     expect(link).toBe('3.c48.abc.Ann~$Vega~%24%2ABob%21~!Rigel.');
     const back = decodeState(link);
     expect(back.players.map((p) => p.name)).toEqual(['Ann', 'Vega', '$*Bob!', 'Rigel']);
     expect(back.players.map((p) => p.cpu ?? null)).toEqual([null, 'aggressive', null, 'easy']);
     expect(decodeState('3.c48.abc.Ann~^Vega.').players[1].cpu).toBe('normal');
-    // Links from before the switch to "$" marked Normal players with "*".
     const old = decodeState('2.c48.abc.Ann~*Vega~!Rigel.');
-    [['Ann', null], ['Vega', 'aggressive'], ['Rigel', 'easy']]
+    expect(old.players.map((p) => [p.name, p.cpu ?? null])).toEqual([['Ann', null], ['Vega', 'aggressive'], ['Rigel', 'easy']]);
     expect(decodeSpec('2.c48.abc.A~B.').cpu).toBeUndefined();
     // Version 1 links predate computer players, so a leading marker is just part of the name.
     const v1 = decodeState('1.c48.abc.*A~B.');
