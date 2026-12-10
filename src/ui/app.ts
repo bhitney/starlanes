@@ -366,7 +366,7 @@ function renderSetup(v: SetupView): string {
     <h2>New game</h2>
     <section class="panel"><h3>Galaxy</h3>${presets}${lengths}</section>
     <section class="panel"><h3>Players</h3>${players}
-      ${v.names.length < 4 ? '<button class="btn" data-action="add-player">+ Add player</button>' : ''}
+      ${v.names.length < 8 ? '<button class="btn" data-action="add-player">+ Add player</button>' : ''}
       <p class="muted">Computer players (🤖) take their turns automatically on whichever device has the game open.</p>
       <h3>Who goes first</h3>
       <label class="option ${v.randomStart ? '' : 'on'}">
@@ -930,7 +930,7 @@ async function onClick(e: MouseEvent): Promise<void> {
 
   if (v.name === 'setup') {
     syncSetupNames(v);
-    if (action === 'add-player' && v.names.length < 4) {
+    if (action === 'add-player' && v.names.length < 8) {
       v.names.push('');
       v.cpu.push(null);
     }

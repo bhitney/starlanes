@@ -181,7 +181,7 @@ export function makeConfig(preset: PresetId, totalMoves?: number, options: Confi
     totalMoves: moves,
     starChance: p.starChance,
     minPlayers: 2,
-    maxPlayers: 4,
+    maxPlayers: 8,
     startingCash: 6000,
     candidateCount: 5,
     founderShares: 5,
